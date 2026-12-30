@@ -190,11 +190,6 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "reference_date": data.get("posting_date") or today(),
             "references": refs,
         })
-        if doctype in ("Quotation", "Sales Order", "Sales Invoice") and data.get("sales_partner"):
-        doc_dict["sales_partner"] = data.get("sales_partner")
-        if data.get("commission_rate") not in (None, ""):
-            doc_dict["commission_rate"] = flt(data.get("commission_rate"))
-
     edit_name = (data.get("doc_name") or "").strip()
         if edit_name and frappe.db.exists("Payment Entry", edit_name):
             pe = frappe.get_doc("Payment Entry", edit_name)
