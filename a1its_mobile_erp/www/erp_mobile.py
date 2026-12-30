@@ -39,7 +39,6 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
     suppliers = frappe.get_all("Supplier", filters={"disabled": 0}, fields=["name", "supplier_name"], order_by="supplier_name asc", limit_page_length=250)
     items = frappe.get_all("Item", filters={"disabled": 0}, fields=["name", "item_name", "standard_rate", "stock_uom"], order_by="item_name asc", limit_page_length=250)
 
-    recent = []
     if doctype == "Payment Entry":
         recent = frappe.get_all(
             "Payment Entry",
@@ -55,11 +54,10 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
             limit_page_length=15,
         )
     elif doctype in ("Quotation", "Sales Order", "Sales Invoice"):
-        party_fld = "customer_name" if doctype != "Quotation" else "customer_name"
         date_fld = "posting_date" if doctype == "Sales Invoice" else "transaction_date"
         recent = frappe.get_all(
             doctype,
-            fields=["name", party_fld, date_fld, "grand_total", "status", "docstatus"],
+            fields=["name", "customer_name", date_fld, "grand_total", "status", "docstatus"],
             order_by="creation desc",
             limit_page_length=15,
         )
@@ -144,6 +142,7 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             if party_type == "Customer"
             else frappe.db.get_value("Company", company, "default_payable_account")
         )
+
         ref_dt = "Sales Invoice" if ptype == "Receive" else "Purchase Invoice"
         selected_names = data.get("selected_invoices") or []
         inv_filters = {"company": company, "docstatus": 1, "outstanding_amount": [">", 0]}
@@ -175,22 +174,7 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
                 })
                 rem_to_alloc = round(rem_to_alloc - alloc, 2)
 
-        pe = frappe.get_doc({
-            "doctype": "Payment Entry",
-            "payment_type": ptype,
-            "company": company,
-            "posting_date": data.get("posting_date") or today(),
-            "party_type": party_type,
-            "party": party,
-            "paid_from": party_acc if ptype == "Receive" else cash_acc,
-            "paid_to": cash_acc if ptype == "Receive" else party_acc,
-            "paid_amount": amt,
-            "received_amount": amt,
-            "reference_no": data.get("reference_no") or "MOBILE-EFT",
-            "reference_date": data.get("posting_date") or today(),
-            "references": refs,
-        })
-    edit_name = (data.get("doc_name") or "").strip()
+        edit_name = (data.get("doc_name") or "").strip()
         if edit_name and frappe.db.exists("Payment Entry", edit_name):
             pe = frappe.get_doc("Payment Entry", edit_name)
             if pe.docstatus != 0:
@@ -206,10 +190,26 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             pe.set("references", refs)
             pe.save()
         else:
+            pe = frappe.get_doc({
+                "doctype": "Payment Entry",
+                "payment_type": ptype,
+                "company": company,
+                "posting_date": data.get("posting_date") or today(),
+                "party_type": party_type,
+                "party": party,
+                "paid_from": party_acc if ptype == "Receive" else cash_acc,
+                "paid_to": cash_acc if ptype == "Receive" else party_acc,
+                "paid_amount": amt,
+                "received_amount": amt,
+                "reference_no": data.get("reference_no") or "MOBILE-EFT",
+                "reference_date": data.get("posting_date") or today(),
+                "references": refs,
+            })
             pe.insert()
         if do_submit:
             pe.submit()
         frappe.db.commit()
+        frappe.clear_messages()
         return {"ok": 1, "name": pe.name, "total": pe.paid_amount}
 
     rows = data.get("items") or []
@@ -316,8 +316,6 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
 @frappe.whitelist()
 def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     _assert_erp_user()
-    from frappe.model.mapper import get_mapped_doc
-
     mappers = {
         ("Quotation", "Sales Order"): "erpnext.selling.doctype.quotation.quotation.make_sales_order",
         ("Sales Order", "Sales Invoice"): "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice",
@@ -354,17 +352,6 @@ def get_mobile_erp_doc_detail(doctype, name):
         or getattr(doc, "party_name", None)
         or ""
     )
-    dt_val = str(getattr(doc, "transaction_date", None) or getattr(doc, "posting_date", None) or "")
-    total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
-    taxes = flt(getattr(doc, "total_taxes_and_charges", 0))
-    refs_out = []
-    for rf in (getattr(doc, "references", None) or []):
-        refs_out.append({
-            "reference_doctype": rf.reference_doctype,
-            "reference_name": rf.reference_name,
-            "outstanding_amount": flt(rf.outstanding_amount),
-            "allocated_amount": flt(rf.allocated_amount),
-        })
     party_id = (
         getattr(doc, "party_name", None)
         or getattr(doc, "customer", None)
@@ -382,6 +369,18 @@ def get_mobile_erp_doc_detail(doctype, name):
                 if not party_email:
                     party_email = frappe.db.get_value(p_dt, party_id, "email_id") or ""
                 break
+
+    dt_val = str(getattr(doc, "transaction_date", None) or getattr(doc, "posting_date", None) or "")
+    total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
+    taxes = flt(getattr(doc, "total_taxes_and_charges", 0))
+    refs_out = []
+    for rf in (getattr(doc, "references", None) or []):
+        refs_out.append({
+            "reference_doctype": rf.reference_doctype,
+            "reference_name": rf.reference_name,
+            "outstanding_amount": flt(rf.outstanding_amount),
+            "allocated_amount": flt(rf.allocated_amount),
+        })
     return {
         "doctype": doctype,
         "references": refs_out,
@@ -428,35 +427,3 @@ def search_mobile_items(query=""):
         order_by="item_name asc",
         limit_page_length=40,
     )
-
-@frappe.whitelist()
-def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"):
-    _assert_erp_user()
-    if doctype not in SUPPORTED_DOCTYPES:
-        frappe.throw("Unsupported DocType.")
-    to_email = (recipient_email or "").strip()
-    if not to_email or "@" not in to_email:
-        frappe.throw("Enter a valid recipient email address.")
-
-    doc = frappe.get_doc(doctype, name)
-    party = (
-        getattr(doc, "customer_name", None)
-        or getattr(doc, "supplier_name", None)
-        or getattr(doc, "party_name", None)
-        or "Valued Partner"
-    )
-    total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
-    pf = print_format or "Standard"
-    pdf_att = frappe.attach_print(doctype, name, file_name=name, print_format=pf)
-
-    frappe.sendmail(
-        recipients=[to_email],
-        subject=f"{doctype} {name} from {doc.company}",
-        message=f"<p>Dear {frappe.utils.escape_html(party)},</p><p>Please find attached your <b>{frappe.utils.escape_html(doctype)} ({frappe.utils.escape_html(name)})</b> for <b>R {total:,.2f}</b>.</p><p>Kind regards,<br>{frappe.utils.escape_html(doc.company)}</p>",
-        attachments=[pdf_att],
-        reference_doctype=doctype,
-        reference_name=name,
-        now=True,
-    )
-    frappe.clear_messages()
-    return {"ok": 1, "sent_to": to_email}
