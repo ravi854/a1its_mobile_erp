@@ -4,7 +4,7 @@ authors = [
     { name = "a1its", email = "info@a1its.net"}
 ]
 description = "A1ITS Mobile ERP"
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
