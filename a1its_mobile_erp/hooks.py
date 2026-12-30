@@ -279,3 +279,10 @@ app_license = "mit"
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+
+app_include_css = "/assets/a1its_mobile_erp/css/mobile_erp.css"
+app_include_js = "/assets/a1its_mobile_erp/js/mobile_erp.js"
+
+website_route_rules = [
+    {"from_route": "/erp-mobile", "to_route": "erp_mobile"},
+]

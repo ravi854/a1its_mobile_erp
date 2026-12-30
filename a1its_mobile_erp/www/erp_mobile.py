@@ -1,0 +1,338 @@
+import json
+import frappe
+from frappe.utils import today, add_days, flt, cint
+
+no_cache = 1
+
+SUPPORTED_DOCTYPES = {
+    "Quotation",
+    "Sales Order",
+    "Sales Invoice",
+    "Request for Quotation",
+    "Purchase Order",
+    "Purchase Receipt",
+    "Purchase Invoice",
+    "Payment Entry",
+}
+
+def _assert_erp_user():
+    user = frappe.session.user
+    if not user or user == "Guest":
+        frappe.throw("Please sign in to access Mobile ERP.", frappe.PermissionError)
+    return user
+
+def get_context(context):
+    context.no_cache = 1
+    context.company_name = frappe.db.get_single_value("Global Defaults", "default_company") or "A1ITS ERP"
+    context.current_user = frappe.session.user
+    context.default_dt = (frappe.form_dict.get("doctype") or "Quotation").strip()
+
+@frappe.whitelist()
+def get_mobile_erp_bootstrap(doctype="Quotation"):
+    _assert_erp_user()
+    if doctype not in SUPPORTED_DOCTYPES:
+        doctype = "Quotation"
+
+    company = frappe.db.get_single_value("Global Defaults", "default_company") or frappe.get_all("Company", pluck="name")[0]
+    customers = frappe.get_all("Customer", filters={"disabled": 0}, fields=["name", "customer_name"], order_by="customer_name asc", limit_page_length=250)
+    suppliers = frappe.get_all("Supplier", filters={"disabled": 0}, fields=["name", "supplier_name"], order_by="supplier_name asc", limit_page_length=250)
+    items = frappe.get_all("Item", filters={"disabled": 0}, fields=["name", "item_name", "standard_rate", "stock_uom"], order_by="item_name asc", limit_page_length=250)
+
+    recent = []
+    if doctype == "Payment Entry":
+        recent = frappe.get_all(
+            "Payment Entry",
+            fields=["name", "payment_type", "party_name", "posting_date", "paid_amount", "docstatus"],
+            order_by="creation desc",
+            limit_page_length=15,
+        )
+    elif doctype == "Request for Quotation":
+        recent = frappe.get_all(
+            "Request for Quotation",
+            fields=["name", "transaction_date", "status", "docstatus"],
+            order_by="creation desc",
+            limit_page_length=15,
+        )
+    elif doctype in ("Quotation", "Sales Order", "Sales Invoice"):
+        party_fld = "customer_name" if doctype != "Quotation" else "customer_name"
+        date_fld = "posting_date" if doctype == "Sales Invoice" else "transaction_date"
+        recent = frappe.get_all(
+            doctype,
+            fields=["name", party_fld, date_fld, "grand_total", "status", "docstatus"],
+            order_by="creation desc",
+            limit_page_length=15,
+        )
+    else:
+        date_fld = "transaction_date" if doctype == "Purchase Order" else "posting_date"
+        recent = frappe.get_all(
+            doctype,
+            fields=["name", "supplier_name", date_fld, "grand_total", "status", "docstatus"],
+            order_by="creation desc",
+            limit_page_length=15,
+        )
+
+    return {
+        "company": company,
+        "customers": customers,
+        "suppliers": suppliers,
+        "items": items,
+        "recent": recent,
+    }
+
+@frappe.whitelist()
+def get_open_party_invoices(payment_type="Receive", party=""):
+    _assert_erp_user()
+    if not party:
+        return []
+    company = frappe.db.get_single_value("Global Defaults", "default_company") or frappe.get_all("Company", pluck="name")[0]
+    if payment_type == "Pay":
+        return frappe.get_all(
+            "Purchase Invoice",
+            filters={"supplier": party, "company": company, "docstatus": 1, "outstanding_amount": [">", 0]},
+            fields=["name", "posting_date", "due_date", "grand_total", "outstanding_amount"],
+            order_by="due_date asc, posting_date asc",
+            limit_page_length=30,
+        )
+    return frappe.get_all(
+        "Sales Invoice",
+        filters={"customer": party, "company": company, "docstatus": 1, "outstanding_amount": [">", 0]},
+        fields=["name", "posting_date", "due_date", "grand_total", "outstanding_amount"],
+        order_by="due_date asc, posting_date asc",
+        limit_page_length=30,
+    )
+
+@frappe.whitelist()
+def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
+    _assert_erp_user()
+    if doctype not in SUPPORTED_DOCTYPES:
+        frappe.throw("Unsupported DocType.")
+
+    data = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
+    company = frappe.db.get_single_value("Global Defaults", "default_company") or frappe.get_all("Company", pluck="name")[0]
+    do_submit = cint(submit_now) == 1
+
+    if doctype == "Payment Entry":
+        ptype = data.get("payment_type") or "Receive"
+        party_type = "Customer" if ptype == "Receive" else "Supplier"
+        party = data.get("party")
+        amt = flt(data.get("paid_amount"))
+        if not party or amt <= 0:
+            frappe.throw("Select a Party and enter a valid Payment Amount.")
+
+        cash_acc = frappe.db.get_value("Account", {"company": company, "account_type": ["in", ["Bank", "Cash"]], "is_group": 0}, "name")
+        party_acc = (
+            frappe.db.get_value("Company", company, "default_receivable_account")
+            if party_type == "Customer"
+            else frappe.db.get_value("Company", company, "default_payable_account")
+        )
+        ref_dt = "Sales Invoice" if ptype == "Receive" else "Purchase Invoice"
+        selected_names = data.get("selected_invoices") or []
+        inv_filters = {"company": company, "docstatus": 1, "outstanding_amount": [">", 0]}
+        inv_filters["customer" if ptype == "Receive" else "supplier"] = party
+        if selected_names:
+            inv_filters["name"] = ["in", selected_names]
+
+        open_invs = frappe.get_all(
+            ref_dt,
+            filters=inv_filters,
+            fields=["name", "grand_total", "outstanding_amount"],
+            order_by="due_date asc, posting_date asc",
+        )
+
+        rem_to_alloc = amt
+        refs = []
+        for inv in open_invs:
+            if rem_to_alloc <= 0:
+                break
+            out_amt = flt(inv.outstanding_amount)
+            alloc = min(rem_to_alloc, out_amt)
+            if alloc > 0:
+                refs.append({
+                    "reference_doctype": ref_dt,
+                    "reference_name": inv.name,
+                    "total_amount": flt(inv.grand_total),
+                    "outstanding_amount": out_amt,
+                    "allocated_amount": round(alloc, 2),
+                })
+                rem_to_alloc = round(rem_to_alloc - alloc, 2)
+
+        pe = frappe.get_doc({
+            "doctype": "Payment Entry",
+            "payment_type": ptype,
+            "company": company,
+            "posting_date": data.get("posting_date") or today(),
+            "party_type": party_type,
+            "party": party,
+            "paid_from": party_acc if ptype == "Receive" else cash_acc,
+            "paid_to": cash_acc if ptype == "Receive" else party_acc,
+            "paid_amount": amt,
+            "received_amount": amt,
+            "reference_no": data.get("reference_no") or "MOBILE-EFT",
+            "reference_date": data.get("posting_date") or today(),
+            "references": refs,
+        })
+        pe.insert()
+        if do_submit:
+            pe.submit()
+        frappe.db.commit()
+        return {"ok": 1, "name": pe.name, "total": pe.paid_amount}
+
+    rows = data.get("items") or []
+    if not rows:
+        frappe.throw("Add at least one item line.")
+
+    wh = frappe.db.get_value("Warehouse", {"company": company, "is_group": 0}, "name")
+    dt_date = data.get("doc_date") or today()
+    due_date = add_days(dt_date, 7)
+
+    doc_dict = {"doctype": doctype, "company": company}
+
+    if doctype == "Quotation":
+        if not data.get("party"):
+            frappe.throw("Select a Customer.")
+        doc_dict.update({
+            "quotation_to": "Customer",
+            "party_name": data.get("party"),
+            "transaction_date": dt_date,
+            "valid_till": due_date,
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"])} for r in rows],
+        })
+    elif doctype == "Sales Order":
+        if not data.get("party"):
+            frappe.throw("Select a Customer.")
+        doc_dict.update({
+            "customer": data.get("party"),
+            "transaction_date": dt_date,
+            "delivery_date": due_date,
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "delivery_date": due_date, "warehouse": wh} for r in rows],
+        })
+    elif doctype == "Sales Invoice":
+        if not data.get("party"):
+            frappe.throw("Select a Customer.")
+        doc_dict.update({
+            "customer": data.get("party"),
+            "posting_date": dt_date,
+            "due_date": due_date,
+            "update_stock": cint(data.get("update_stock") or 0),
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
+        })
+    elif doctype == "Request for Quotation":
+        if not data.get("party"):
+            frappe.throw("Select a Supplier.")
+        doc_dict.update({
+            "transaction_date": dt_date,
+            "message_for_supplier": data.get("remarks") or "Please quote best price and lead time.",
+            "suppliers": [{"supplier": data.get("party")}],
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "schedule_date": due_date, "warehouse": wh} for r in rows],
+        })
+    elif doctype == "Purchase Order":
+        if not data.get("party"):
+            frappe.throw("Select a Supplier.")
+        doc_dict.update({
+            "supplier": data.get("party"),
+            "transaction_date": dt_date,
+            "schedule_date": due_date,
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "schedule_date": due_date, "warehouse": wh} for r in rows],
+        })
+    elif doctype == "Purchase Receipt":
+        if not data.get("party"):
+            frappe.throw("Select a Supplier.")
+        doc_dict.update({
+            "supplier": data.get("party"),
+            "posting_date": dt_date,
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
+        })
+    elif doctype == "Purchase Invoice":
+        if not data.get("party"):
+            frappe.throw("Select a Supplier.")
+        doc_dict.update({
+            "supplier": data.get("party"),
+            "posting_date": dt_date,
+            "due_date": due_date,
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
+        })
+
+    doc = frappe.get_doc(doc_dict)
+    doc.insert()
+    if do_submit:
+        doc.submit()
+    frappe.db.commit()
+    return {"ok": 1, "name": doc.name, "total": flt(getattr(doc, "grand_total", 0))}
+
+@frappe.whitelist()
+def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
+    _assert_erp_user()
+    from frappe.model.mapper import get_mapped_doc
+
+    mappers = {
+        ("Quotation", "Sales Order"): "erpnext.selling.doctype.quotation.quotation.make_sales_order",
+        ("Sales Order", "Sales Invoice"): "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice",
+        ("Purchase Order", "Purchase Receipt"): "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
+        ("Purchase Order", "Purchase Invoice"): "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice",
+    }
+    fn_path = mappers.get((source_doctype, target_doctype))
+    if not fn_path:
+        frappe.throw(f"Conversion from {source_doctype} to {target_doctype} is not configured.")
+
+    target_doc = frappe.call(fn_path, source_name=source_name)
+    target_doc.insert()
+    frappe.db.commit()
+    return {"ok": 1, "name": target_doc.name, "doctype": target_doctype}
+
+@frappe.whitelist()
+def get_mobile_erp_doc_detail(doctype, name):
+    _assert_erp_user()
+    if doctype not in SUPPORTED_DOCTYPES:
+        frappe.throw("Unsupported DocType.")
+    doc = frappe.get_doc(doctype, name)
+    items = []
+    for r in (getattr(doc, "items", None) or []):
+        items.append({
+            "item_code": r.item_code,
+            "item_name": getattr(r, "item_name", r.item_code),
+            "qty": flt(r.qty),
+            "rate": flt(getattr(r, "rate", 0)),
+            "amount": flt(getattr(r, "amount", 0)),
+        })
+    party = (
+        getattr(doc, "customer_name", None)
+        or getattr(doc, "supplier_name", None)
+        or getattr(doc, "party_name", None)
+        or ""
+    )
+    dt_val = str(getattr(doc, "transaction_date", None) or getattr(doc, "posting_date", None) or "")
+    total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
+    taxes = flt(getattr(doc, "total_taxes_and_charges", 0))
+    refs_out = []
+    for rf in (getattr(doc, "references", None) or []):
+        refs_out.append({
+            "reference_doctype": rf.reference_doctype,
+            "reference_name": rf.reference_name,
+            "outstanding_amount": flt(rf.outstanding_amount),
+            "allocated_amount": flt(rf.allocated_amount),
+        })
+    return {
+        "doctype": doctype,
+        "references": refs_out,
+        "name": doc.name,
+        "docstatus": doc.docstatus,
+        "status": getattr(doc, "status", "Draft" if doc.docstatus == 0 else "Submitted"),
+        "party": party,
+        "date": dt_val,
+        "taxes": taxes,
+        "total": total,
+        "items": items,
+        "payment_type": getattr(doc, "payment_type", ""),
+        "reference_no": getattr(doc, "reference_no", ""),
+    }
+
+@frappe.whitelist()
+def submit_mobile_erp_doc(doctype, name):
+    _assert_erp_user()
+    if doctype not in SUPPORTED_DOCTYPES:
+        frappe.throw("Unsupported DocType.")
+    doc = frappe.get_doc(doctype, name)
+    if doc.docstatus == 0:
+        doc.submit()
+        frappe.db.commit()
+    return {"ok": 1, "name": doc.name}

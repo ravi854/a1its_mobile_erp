@@ -1,0 +1,525 @@
+{% extends "templates/web.html" %}
+{% block title %}{{ company_name }} — Mobile ERP{% endblock %}
+
+{% block head_include %}
+<link rel="manifest" href="/erp-manifest.json">
+<meta name="theme-color" content="#0284c7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mobile ERP">
+<link rel="apple-touch-icon" href="/files/a1its_mobile_erp_logo.png">
+{% endblock %}
+
+{% block navbar %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block page_content %}
+<style>
+  body { background: #f1f5f9 !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 0; }
+  .me-wrap { max-width: 720px; margin: 0 auto; padding: 12px 14px 54px 14px; }
+  .me-hdr { background: linear-gradient(135deg, #0f172a 0%, #0369a1 100%); color: #fff; border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+  .me-pills { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; -webkit-overflow-scrolling: touch; }
+  .me-pill { flex: 0 0 auto; border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 20px; padding: 8px 13px; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+  .me-pill.active { background: #0284c7; color: #fff; border-color: #0284c7; }
+  .me-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px; margin-bottom: 12px; box-shadow: 0 2px 6px rgba(15,23,42,0.04); }
+  .me-in { width: 100%; height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 11px; font-size: 15px; margin-bottom: 9px; box-sizing: border-box; background: #fff; }
+  .me-btn { width: 100%; height: 46px; border: none; border-radius: 11px; font-weight: 800; font-size: 14.5px; cursor: pointer; color: #fff; background: #0284c7; }
+  .me-btn-green { background: #0f766e; }
+  .me-btn-amber { background: #d97706; }
+  .me-badge { display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 11px; font-weight: 800; }
+  .me-row { border: 1px solid #e2e8f0; border-radius: 11px; padding: 11px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+</style>
+
+<div class="me-wrap">
+  <div class="me-hdr">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div>
+        <div style="font-size:11px;font-weight:800;color:#7dd3fc;text-transform:uppercase;">{{ company_name }} &bull; Touch ERP</div>
+        <div style="font-size:18px;font-weight:900;">Mobile Selling, Buying &amp; Payments</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" id="me-install" class="me-badge" style="display:none;background:#38bdf8;color:#0f172a;border:none;cursor:pointer;">&#128242; Install App</button>
+        <a href="/desk" style="color:#fff;font-size:12.5px;font-weight:700;text-decoration:underline;">Desk</a>
+      </div>
+    </div>
+  </div>
+
+  {% if current_user == "Guest" %}
+  <div class="me-card" style="text-align:center;">
+    <h4>ERP Login Required</h4>
+    <p style="color:#64748b;font-size:13.5px;">Sign in to create and submit Quotations, Orders, Invoices, RFQs, and Payments on mobile.</p>
+    <a href="/login?redirect-to=/erp-mobile" class="me-btn" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">Sign In &rarr;</a>
+  </div>
+  {% else %}
+
+  <div class="me-pills" id="me-pills">
+    <button type="button" class="me-pill" data-dt="Quotation">Quotation</button>
+    <button type="button" class="me-pill" data-dt="Sales Order">Sales Order</button>
+    <button type="button" class="me-pill" data-dt="Sales Invoice">Sales Invoice</button>
+    <button type="button" class="me-pill" data-dt="Request for Quotation">RFQ</button>
+    <button type="button" class="me-pill" data-dt="Purchase Order">Purchase Order</button>
+    <button type="button" class="me-pill" data-dt="Purchase Receipt">Purchase Receipt</button>
+    <button type="button" class="me-pill" data-dt="Purchase Invoice">Purchase Invoice</button>
+    <button type="button" class="me-pill" data-dt="Payment Entry">Payment Entry</button>
+  </div>
+
+  <div class="me-card">
+    <h4 id="me-form-title" style="margin-top:0;">New Quotation</h4>
+
+    <!-- Standard Itemized Form (7 DocTypes) -->
+    <div id="me-item-form">
+      <select id="me-party" class="me-in"></select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <input type="date" id="me-date" class="me-in">
+        <label id="me-stock-wrap" style="display:none;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#334155;padding-left:4px;">
+          <input type="checkbox" id="me-upd-stock" checked style="width:18px;height:18px;"> Update Stock
+        </label>
+      </div>
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:9px;">
+        <label style="display:block;font-size:11.5px;font-weight:800;color:#475569;margin-bottom:4px;">Product / Service Item *</label>
+        <select id="me-item" class="me-in" style="margin-bottom:8px;"></select>
+        <div id="me-qty-rate-grid" style="display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:8px;align-items:end;">
+          <div>
+            <label style="display:block;font-size:11px;font-weight:700;color:#64748b;margin-bottom:3px;">Qty</label>
+            <input type="number" id="me-qty" class="me-in" style="margin-bottom:0;" value="1" min="0.1" step="any" placeholder="1">
+          </div>
+          <div id="me-rate-wrap">
+            <label style="display:block;font-size:11px;font-weight:700;color:#64748b;margin-bottom:3px;">Unit Price (R)</label>
+            <input type="number" id="me-rate" class="me-in" style="margin-bottom:0;" value="0" min="0" step="any" placeholder="0.00">
+          </div>
+          <button type="button" id="me-add-line" class="me-btn" style="height:44px;font-size:13.5px;">+ Add Line</button>
+        </div>
+      </div>
+      <div id="me-cart" style="margin:6px 0 12px 0;font-size:13.5px;"></div>
+    </div>
+
+    <!-- Payment Entry Form -->
+    <div id="me-pay-form" style="display:none;">
+      <select id="pe-type" class="me-in">
+        <option value="Receive">Receive from Customer</option>
+        <option value="Pay">Pay to Supplier</option>
+      </select>
+      <select id="pe-party" class="me-in"></select>
+      <div id="pe-invoices-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:9px;font-size:12.5px;"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <input type="number" step="0.01" id="pe-amt" class="me-in" placeholder="Amount (R) *">
+        <input type="text" id="pe-ref" class="me-in" placeholder="EFT / Ref No.">
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button type="button" id="me-save-draft" class="me-btn me-btn-amber">Save Draft</button>
+      <button type="button" id="me-save-submit" class="me-btn me-btn-green">&#10003; Save &amp; Submit</button>
+    </div>
+  </div>
+
+  <div class="me-card">
+    <h4 id="me-rec-title" style="margin-top:0;">Recent Quotations</h4>
+    <div id="me-recent"><div style="color:#64748b;">Loading...</div></div>
+  </div>
+
+  {% endif %}
+  <!-- In-App Document & Print/PDF Viewer Modal (stays inside PWA) -->
+  <div id="me-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:999;padding:12px;overflow-y:auto;">
+    <div style="max-width:680px;margin:0 auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px;">
+        <div>
+          <div id="md-sub" style="font-size:11px;font-weight:800;color:#0284c7;text-transform:uppercase;"></div>
+          <div id="md-title" style="font-size:17px;font-weight:900;color:#0f172a;"></div>
+        </div>
+        <button type="button" id="md-close" style="border:none;background:#f1f5f9;color:#0f172a;width:36px;height:36px;border-radius:50%;font-size:18px;font-weight:900;cursor:pointer;">&times;</button>
+      </div>
+      <div id="md-body"></div>
+      <iframe id="md-frame" style="display:none;width:100%;height:70vh;border:1px solid #cbd5e1;border-radius:10px;background:#fff;"></iframe>
+      <div id="md-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+    if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/erp-sw.js").catch(() => {});
+    }
+    let deferredPrompt = null;
+    window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        const ib = document.getElementById("me-install");
+        if (ib) {
+            ib.style.display = "inline-block";
+            ib.onclick = async () => {
+                if (!deferredPrompt) return;
+                deferredPrompt.prompt();
+                await deferredPrompt.userChoice;
+                deferredPrompt = null;
+                ib.style.display = "none";
+            };
+        }
+    });
+
+    const BUYING_DTS = new Set(["Request for Quotation", "Purchase Order", "Purchase Receipt", "Purchase Invoice"]);
+    const CONVERT_MAP = {
+        "Quotation": "Sales Order",
+        "Sales Order": "Sales Invoice",
+        "Purchase Order": "Purchase Invoice",
+    };
+
+    let curDt = "{{ default_dt }}" || "Quotation";
+    let DATA = { customers: [], suppliers: [], items: [], recent: [] };
+    let LINES = [];
+
+    const esc = (v) => String(v || "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+    const renderLines = () => {
+        const el = document.getElementById("me-cart");
+        if (!el) return;
+        let sub = 0;
+        LINES.forEach((r) => { sub += r.qty * r.rate; });
+        el.innerHTML = LINES.length
+            ? LINES.map((r, i) => `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #f1f5f9;"><span>${esc(r.item_name)} &times; <b>${r.qty}</b></span><span>R ${(r.qty * r.rate).toFixed(2)} <a href="#" data-i="${i}" class="me-rm" style="color:#dc2626;margin-left:6px;">&times;</a></span></div>`).join("") +
+              `<div style="text-align:right;font-weight:900;margin-top:6px;color:#0369a1;">Subtotal (excl. VAT): R ${sub.toFixed(2)}</div>`
+            : `<span style="color:#94a3b8;">No items added yet. Pick an item above and tap + Add.</span>`;
+        el.querySelectorAll(".me-rm").forEach((a) => {
+            a.onclick = (e) => { e.preventDefault(); LINES.splice(parseInt(a.dataset.i, 10), 1); renderLines(); };
+        });
+    };
+
+    const loadOpenInvoicesForPe = () => {
+        const box = document.getElementById("pe-invoices-box");
+        const ptype = document.getElementById("pe-type").value;
+        const party = document.getElementById("pe-party").value;
+        if (!box) return;
+        if (!party) { box.style.display = "none"; box.innerHTML = ""; return; }
+        box.style.display = "block";
+        box.innerHTML = `<span style="color:#64748b;">Checking open invoices...</span>`;
+        fetch(`/api/method/a1its_mobile_erp.www.erp_mobile.get_open_party_invoices?payment_type=${encodeURIComponent(ptype)}&party=${encodeURIComponent(party)}`)
+            .then((r) => r.json())
+            .then((d) => {
+                const invs = d.message || [];
+                if (!invs.length) {
+                    box.innerHTML = `<span style="color:#64748b;">No open unpaid invoices — payment will post as unallocated advance/on-account.</span>`;
+                    return;
+                }
+                const totOut = invs.reduce((s, x) => s + Number(x.outstanding_amount || 0), 0);
+                document.getElementById("pe-amt").value = totOut.toFixed(2);
+                box.innerHTML = `<div style="font-weight:800;color:#0f172a;margin-bottom:6px;">Open Invoices (Auto-Allocated FIFO):</div>` +
+                    invs.map((inv) => `
+                        <label style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid #e2e8f0;cursor:pointer;">
+                            <span><input type="checkbox" class="pe-inv-chk" value="${esc(inv.name)}" data-out="${Number(inv.outstanding_amount || 0)}" checked style="margin-right:6px;"><b>${esc(inv.name)}</b> <span style="color:#64748b;">(${esc(inv.posting_date)})</span></span>
+                            <b style="color:#0369a1;">R ${Number(inv.outstanding_amount || 0).toFixed(2)}</b>
+                        </label>
+                    `).join("");
+                box.querySelectorAll(".pe-inv-chk").forEach((chk) => {
+                    chk.onchange = () => {
+                        let selSum = 0;
+                        box.querySelectorAll(".pe-inv-chk:checked").forEach((c) => { selSum += Number(c.getAttribute("data-out") || 0); });
+                        if (selSum > 0) document.getElementById("pe-amt").value = selSum.toFixed(2);
+                    };
+                });
+            });
+    };
+
+    const syncPartyDropdowns = () => {
+        const isBuy = BUYING_DTS.has(curDt);
+        const partySel = document.getElementById("me-party");
+        if (partySel) {
+            const list = isBuy ? DATA.suppliers : DATA.customers;
+            const lbl = isBuy ? "Select Supplier *" : "Select Customer *";
+            partySel.innerHTML = `<option value="">${lbl}</option>` + list.map((p) => `<option value="${esc(p.name)}">${esc(p.supplier_name || p.customer_name || p.name)}</option>`).join("");
+        }
+        const peType = document.getElementById("pe-type");
+        const peParty = document.getElementById("pe-party");
+        if (peType && peParty) {
+            const isPay = peType.value === "Pay";
+            const list = isPay ? DATA.suppliers : DATA.customers;
+            peParty.innerHTML = `<option value="">${isPay ? "Select Supplier *" : "Select Customer *"}</option>` + list.map((p) => `<option value="${esc(p.name)}">${esc(p.supplier_name || p.customer_name || p.name)}</option>`).join("");
+        }
+    };
+
+    const openInAppDoc = (dt, name) => {
+        const modal = document.getElementById("me-modal");
+        const body = document.getElementById("md-body");
+        const frame = document.getElementById("md-frame");
+        const acts = document.getElementById("md-actions");
+        document.getElementById("md-sub").textContent = dt;
+        document.getElementById("md-title").textContent = name;
+        frame.style.display = "none";
+        frame.src = "about:blank";
+        body.style.display = "block";
+        body.innerHTML = `<div style="color:#64748b;padding:12px 0;">Loading ${esc(name)}...</div>`;
+        acts.innerHTML = "";
+        modal.style.display = "block";
+
+        fetch(`/api/method/a1its_mobile_erp.www.erp_mobile.get_mobile_erp_doc_detail?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}`)
+            .then((r) => r.json())
+            .then((d) => {
+                const m = d.message || {};
+                const stBg = m.docstatus === 1 ? "#dcfce7;color:#166534" : "#fef3c7;color:#92400e";
+                const rowsHtml = (m.items || []).length
+                    ? `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:10px;">
+                        <thead><tr style="background:#f8fafc;border-bottom:1px solid #cbd5e1;"><th style="text-align:left;padding:7px;">Item</th><th style="text-align:right;padding:7px;">Qty</th><th style="text-align:right;padding:7px;">Rate</th><th style="text-align:right;padding:7px;">Amount</th></tr></thead>
+                        <tbody>${m.items.map((it) => `<tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:7px;"><b>${esc(it.item_name)}</b><div style="font-size:11px;color:#64748b;">${esc(it.item_code)}</div></td><td style="text-align:right;padding:7px;">${it.qty}</td><td style="text-align:right;padding:7px;">R ${Number(it.rate).toFixed(2)}</td><td style="text-align:right;padding:7px;"><b>R ${Number(it.amount).toFixed(2)}</b></td></tr>`).join("")}</tbody>
+                       </table>`
+                    : (m.payment_type ? `<div style="margin-top:8px;font-size:13.5px;">Type: <b>${esc(m.payment_type)}</b> &bull; Ref: <b>${esc(m.reference_no || "-")}</b></div>${(m.references || []).length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px;"><thead><tr style="background:#f8fafc;border-bottom:1px solid #cbd5e1;"><th style="text-align:left;padding:6px;">Allocated Invoice</th><th style="text-align:right;padding:6px;">Allocated (R)</th></tr></thead><tbody>${m.references.map((rf) => `<tr><td style="padding:6px;"><b>${esc(rf.reference_name)}</b></td><td style="text-align:right;padding:6px;"><b>R ${Number(rf.allocated_amount).toFixed(2)}</b></td></tr>`).join("")}</tbody></table>` : ""}` : "");
+
+                body.innerHTML = `
+                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+                        <div><b>${esc(m.party || "-")}</b> &bull; <span style="color:#64748b;font-size:13px;">${esc(m.date)}</span></div>
+                        <span class="me-badge" style="background:${stBg};">${esc(m.status)}</span>
+                    </div>
+                    ${rowsHtml}
+                    <div style="text-align:right;margin-top:12px;font-size:15px;font-weight:900;color:#0f172a;">
+                        ${m.taxes ? `<span style="font-size:12.5px;color:#64748b;font-weight:600;margin-right:10px;">VAT/Tax: R ${Number(m.taxes).toFixed(2)}</span>` : ""}
+                        Grand Total: R ${Number(m.total || 0).toFixed(2)}
+                    </div>
+                `;
+
+                const subBtn = m.docstatus === 0
+                    ? `<button type="button" id="md-sub-btn" class="me-btn me-btn-green" style="flex:1;height:40px;font-size:13px;">&#10003; Submit Now</button>`
+                    : "";
+                acts.innerHTML = `
+                    ${subBtn}
+                    <button type="button" id="md-pdf-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;">&#128196; Print / PDF View</button>
+                    <button type="button" id="md-desk-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#334155;">Full Desk Form</button>
+                `;
+
+                if (document.getElementById("md-sub-btn")) {
+                    document.getElementById("md-sub-btn").onclick = () => {
+                        fetch("/api/method/a1its_mobile_erp.www.erp_mobile.submit_mobile_erp_doc", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
+                            body: JSON.stringify({ doctype: dt, name }),
+                        }).then((r) => r.json()).then(() => {
+                            openInAppDoc(dt, name);
+                            selectDoctype(dt);
+                        });
+                    };
+                }
+                document.getElementById("md-pdf-btn").onclick = () => openInAppPrint(dt, name);
+                document.getElementById("md-desk-btn").onclick = () => {
+                    window.location.href = `/desk/${encodeURIComponent(dt.toLowerCase().replace(/ /g, "-"))}/${encodeURIComponent(name)}`;
+                };
+            });
+    };
+
+    const openInAppPrint = (dt, name) => {
+        const modal = document.getElementById("me-modal");
+        const body = document.getElementById("md-body");
+        const frame = document.getElementById("md-frame");
+        const acts = document.getElementById("md-actions");
+        document.getElementById("md-sub").textContent = dt + " • Mobile Print Preview";
+        document.getElementById("md-title").textContent = name;
+        body.style.display = "none";
+        frame.style.display = "block";
+        const fmtName = dt === "Payment Entry" ? "Standard" : ("A1ITS Mobile " + dt);
+        const printUrl = `/printview?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(fmtName)}&no_letterhead=0`;
+        const dlUrl = `/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(fmtName)}`;
+
+        frame.onload = () => {
+            try {
+                const doc = frame.contentDocument || frame.contentWindow.document;
+                const st = doc.createElement("style");
+                st.textContent = `
+                    html, body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; overflow-x: auto !important; }
+                    .action-banner, .print-format-gutter > .text-right, nav, header { display: none !important; }
+                    .print-format-gutter { background: #ffffff !important; padding: 4px !important; margin: 0 !important; }
+                    .print-format {
+                        width: 100% !important;
+                        max-width: 100% !important;
+                        min-height: auto !important;
+                        padding: 10px !important;
+                        margin: 0 !important;
+                        box-shadow: none !important;
+                        font-size: 12px !important;
+                    }
+                    .print-format table { font-size: 11.5px !important; }
+                `;
+                doc.head.appendChild(st);
+            } catch (e) {}
+        };
+
+        frame.src = printUrl;
+        modal.style.display = "block";
+        acts.innerHTML = `
+            <button type="button" id="md-print-now" class="me-btn me-btn-green" style="flex:1;height:40px;font-size:13px;">&#128424; Print</button>
+            <a href="${dlUrl}" download="${esc(name)}.pdf" class="me-btn" style="flex:1;height:40px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">&#11015; Save PDF</a>
+            <button type="button" id="md-back-doc" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#334155;">Details</button>
+        `;
+        document.getElementById("md-print-now").onclick = () => {
+            try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { window.print(); }
+        };
+        document.getElementById("md-back-doc").onclick = () => openInAppDoc(dt, name);
+    };
+
+    document.getElementById("md-close").onclick = () => {
+        document.getElementById("me-modal").style.display = "none";
+        document.getElementById("md-frame").src = "about:blank";
+    };
+
+    const renderRecent = () => {
+        const box = document.getElementById("me-recent");
+        if (!box) return;
+        const rows = DATA.recent || [];
+        if (!rows.length) {
+            box.innerHTML = `<div style="color:#64748b;">No recent ${esc(curDt)} records found.</div>`;
+            return;
+        }
+        box.innerHTML = rows.map((r) => {
+            const party = r.customer_name || r.supplier_name || r.party_name || r.payment_type || "";
+            const dtStr = r.transaction_date || r.posting_date || "";
+            const amt = r.grand_total !== undefined ? r.grand_total : (r.paid_amount || 0);
+            const st = r.docstatus === 1 ? (r.status || "Submitted") : (r.docstatus === 2 ? "Cancelled" : "Draft");
+            const stBg = r.docstatus === 1 ? "#dcfce7;color:#166534" : "#fef3c7;color:#92400e";
+            const nextDt = (r.docstatus === 1 && CONVERT_MAP[curDt]) ? CONVERT_MAP[curDt] : "";
+            const convBtn = nextDt ? `<button type="button" class="me-badge me-conv" data-name="${esc(r.name)}" data-target="${esc(nextDt)}" style="background:#e0f2fe;color:#0369a1;border:none;cursor:pointer;">&rarr; ${esc(nextDt)}</button>` : "";
+            return `<div class="me-row">
+                <div class="me-open" data-name="${esc(r.name)}" style="cursor:pointer;flex:1;">
+                    <div><b>${esc(r.name)}</b> <span class="me-badge" style="background:${stBg};">${esc(st)}</span></div>
+                    <div style="font-size:12px;color:#64748b;">${esc(party)} ${dtStr ? "&bull; " + esc(dtStr) : ""} ${amt ? "&bull; <b>R " + Number(amt).toFixed(2) + "</b>" : ""}</div>
+                </div>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                    ${convBtn}
+                    <button type="button" class="me-badge me-pdf" data-name="${esc(r.name)}" style="background:#f1f5f9;color:#0f172a;border:none;cursor:pointer;">PDF</button>
+                    <button type="button" class="me-badge me-open" data-name="${esc(r.name)}" style="background:#0f172a;color:#fff;border:none;cursor:pointer;">Open</button>
+                </div>
+            </div>`;
+        }).join("");
+
+        box.querySelectorAll(".me-open").forEach((el) => {
+            el.onclick = () => openInAppDoc(curDt, el.getAttribute("data-name"));
+        });
+        box.querySelectorAll(".me-pdf").forEach((el) => {
+            el.onclick = () => openInAppPrint(curDt, el.getAttribute("data-name"));
+        });
+
+        box.querySelectorAll(".me-conv").forEach((btn) => {
+            btn.onclick = () => {
+                const sName = btn.getAttribute("data-name");
+                const tDt = btn.getAttribute("data-target");
+                fetch("/api/method/a1its_mobile_erp.www.erp_mobile.convert_mobile_erp_doc", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
+                    body: JSON.stringify({ source_doctype: curDt, source_name: sName, target_doctype: tDt }),
+                })
+                    .then((r) => r.json())
+                    .then((d) => {
+                        if (d.message && d.message.ok) {
+                            alert(`Created ${tDt}: ${d.message.name}`);
+                            selectDoctype(tDt);
+                        } else {
+                            alert("Could not convert document.");
+                        }
+                    });
+            };
+        });
+    };
+
+    const selectDoctype = (dt) => {
+        curDt = dt;
+        document.querySelectorAll("#me-pills .me-pill").forEach((b) => {
+            b.classList.toggle("active", b.getAttribute("data-dt") === curDt);
+        });
+        document.getElementById("me-form-title").textContent = "New " + curDt;
+        document.getElementById("me-rec-title").textContent = "Recent " + curDt + "s";
+
+        const isPay = curDt === "Payment Entry";
+        document.getElementById("me-item-form").style.display = isPay ? "none" : "block";
+        document.getElementById("me-pay-form").style.display = isPay ? "block" : "none";
+        document.getElementById("me-stock-wrap").style.display = curDt === "Sales Invoice" ? "flex" : "none";
+        const isRfq = curDt === "Request for Quotation";
+        document.getElementById("me-rate-wrap").style.display = isRfq ? "none" : "block";
+        document.getElementById("me-qty-rate-grid").style.gridTemplateColumns = isRfq ? "1fr 1fr" : "1fr 1.2fr 1fr";
+
+        fetch("/api/method/a1its_mobile_erp.www.erp_mobile.get_mobile_erp_bootstrap?doctype=" + encodeURIComponent(curDt))
+            .then((r) => r.json())
+            .then((d) => {
+                if (d.message) {
+                    DATA = d.message;
+                    syncPartyDropdowns();
+                    const itSel = document.getElementById("me-item");
+                    if (itSel) {
+                        itSel.innerHTML = `<option value="">Select Item *</option>` + (DATA.items || []).map((it) => `<option value="${esc(it.name)}" data-rate="${it.standard_rate || 0}" data-name="${esc(it.item_name)}">${esc(it.item_name)} (${esc(it.name)})</option>`).join("");
+                    }
+                    renderRecent();
+                }
+            });
+    };
+
+    const submitDoc = (submitNow) => {
+        let payload = {};
+        if (curDt === "Payment Entry") {
+            const selInvs = Array.from(document.querySelectorAll("#pe-invoices-box .pe-inv-chk:checked")).map((c) => c.value);
+            payload = {
+                payment_type: document.getElementById("pe-type").value,
+                party: document.getElementById("pe-party").value,
+                paid_amount: document.getElementById("pe-amt").value,
+                reference_no: document.getElementById("pe-ref").value,
+                selected_invoices: selInvs,
+            };
+        } else {
+            if (!LINES.length) return alert("Add at least one item line first.");
+            payload = {
+                party: document.getElementById("me-party").value,
+                doc_date: document.getElementById("me-date").value,
+                update_stock: document.getElementById("me-upd-stock").checked ? 1 : 0,
+                items: LINES,
+            };
+        }
+
+        fetch("/api/method/a1its_mobile_erp.www.erp_mobile.create_mobile_erp_doc", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
+            body: JSON.stringify({ doctype: curDt, payload_json: JSON.stringify(payload), submit_now: submitNow }),
+        })
+            .then((r) => r.json())
+            .then((d) => {
+                if (d.exc || !d.message || !d.message.ok) {
+                    let msg = "Please check required fields and try again.";
+                    try {
+                        const arr = JSON.parse(d._server_messages || "[]");
+                        if (arr.length) msg = JSON.parse(arr[0]).message || msg;
+                    } catch (e) {}
+                    return alert(msg);
+                }
+                LINES = [];
+                renderLines();
+                if (document.getElementById("pe-amt")) document.getElementById("pe-amt").value = "";
+                alert(`${curDt} ${d.message.name} ${submitNow ? "Submitted" : "Saved as Draft"}! (Total: R ${Number(d.message.total || 0).toFixed(2)})`);
+                selectDoctype(curDt);
+            });
+    };
+
+    if (document.getElementById("me-pills")) {
+        document.getElementById("me-date").value = new Date().toISOString().slice(0, 10);
+        renderLines();
+
+        document.getElementById("me-pills").onclick = (e) => {
+            const b = e.target.closest(".me-pill");
+            if (b) selectDoctype(b.getAttribute("data-dt"));
+        };
+
+        document.getElementById("me-item").onchange = function () {
+            const opt = this.options[this.selectedIndex];
+            if (opt) document.getElementById("me-rate").value = opt.getAttribute("data-rate") || "0";
+        };
+
+        document.getElementById("me-add-line").onclick = () => {
+            const sel = document.getElementById("me-item");
+            const opt = sel.options[sel.selectedIndex];
+            if (!opt || !opt.value) return alert("Select an Item first.");
+            const qty = parseFloat(document.getElementById("me-qty").value || "1") || 1;
+            const rate = parseFloat(document.getElementById("me-rate").value || "0") || 0;
+            LINES.push({ item_code: opt.value, item_name: opt.getAttribute("data-name") || opt.value, qty, rate });
+            renderLines();
+        };
+
+        document.getElementById("pe-type").onchange = () => { syncPartyDropdowns(); loadOpenInvoicesForPe(); };
+        document.getElementById("pe-party").onchange = loadOpenInvoicesForPe;
+        document.getElementById("me-save-draft").onclick = () => submitDoc(0);
+        document.getElementById("me-save-submit").onclick = () => submitDoc(1);
+
+        selectDoctype(curDt);
+    }
+})();
+</script>
+{% endblock %}
