@@ -8,7 +8,8 @@
  "engine": "InnoDB",
  "field_order": [
   "user",
-  "allowed_tabs"
+  "allowed_tabs",
+  "pick_tabs_btn"
  ],
  "fields": [
   {
@@ -25,6 +26,12 @@
    "in_list_view": 1,
    "label": "Allowed Tabs (Comma-separated, e.g. Sales Invoice, Payment Entry)",
    "reqd": 1
+  },
+  {
+   "fieldname": "pick_tabs_btn",
+   "fieldtype": "Button",
+   "in_list_view": 1,
+   "label": "Select Tabs"
   }
  ],
  "grid_page_length": 50,
@@ -32,7 +39,7 @@
  "istable": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-12-30 12:57:01.492381",
+ "modified": "2026-12-30 13:14:17.559540",
  "modified_by": "Administrator",
  "module": "A1Its Mobile Erp",
  "name": "Mobile ERP User Rule",
