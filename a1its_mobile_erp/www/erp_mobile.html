@@ -71,14 +71,9 @@
   {% else %}
 
   <div class="me-pills" id="me-pills">
-    <button type="button" class="me-pill" data-dt="Quotation">Quotation</button>
-    <button type="button" class="me-pill" data-dt="Sales Order">Sales Order</button>
-    <button type="button" class="me-pill" data-dt="Sales Invoice">Sales Invoice</button>
-    <button type="button" class="me-pill" data-dt="Request for Quotation">RFQ</button>
-    <button type="button" class="me-pill" data-dt="Purchase Order">Purchase Order</button>
-    <button type="button" class="me-pill" data-dt="Purchase Receipt">Purchase Receipt</button>
-    <button type="button" class="me-pill" data-dt="Purchase Invoice">Purchase Invoice</button>
-    <button type="button" class="me-pill" data-dt="Payment Entry">Payment Entry</button>
+    {% for dt in allowed_tabs %}
+    <button type="button" class="me-pill" data-dt="{{ dt }}">{{ "RFQ" if dt == "Request for Quotation" else dt }}</button>
+    {% endfor %}
   </div>
 
   <div class="me-card">
@@ -582,9 +577,12 @@
     const selectDoctype = (dt) => {
         curDt = dt;
         clearEditMode();
-        document.querySelectorAll("#me-pills .me-pill").forEach((b) => {
-            b.classList.toggle("active", b.getAttribute("data-dt") === curDt);
-        });
+        const pillBar = document.getElementById("me-pills");
+        if (pillBar) {
+            const btns = pillBar.querySelectorAll(".me-pill");
+            pillBar.style.display = btns.length <= 1 ? "none" : "flex";
+            btns.forEach((b) => b.classList.toggle("active", b.getAttribute("data-dt") === curDt));
+        }
         document.getElementById("me-form-title").textContent = "New " + curDt;
         document.getElementById("me-rec-title").textContent = "Recent " + curDt + "s";
 

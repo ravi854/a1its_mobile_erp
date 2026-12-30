@@ -15,6 +15,39 @@ SUPPORTED_DOCTYPES = {
     "Payment Entry",
 }
 
+TAB_FIELD_MAP = [
+    ("Quotation", "enable_quotation"),
+    ("Sales Order", "enable_sales_order"),
+    ("Sales Invoice", "enable_sales_invoice"),
+    ("Request for Quotation", "enable_rfq"),
+    ("Purchase Order", "enable_purchase_order"),
+    ("Purchase Receipt", "enable_purchase_receipt"),
+    ("Purchase Invoice", "enable_purchase_invoice"),
+    ("Payment Entry", "enable_payment_entry"),
+]
+
+def _get_allowed_tabs_for_user(user):
+    if not user or user == "Guest":
+        return []
+    enabled_set = {dt for dt, _ in TAB_FIELD_MAP}
+    if frappe.db.exists("DocType", "Mobile ERP Settings"):
+        try:
+            cfg = frappe.get_single("Mobile ERP Settings")
+            enabled_set = {dt for dt, fld in TAB_FIELD_MAP if cint(getattr(cfg, fld, 1)) == 1}
+            for rule in (getattr(cfg, "user_rules", None) or []):
+                if rule.user == user and (rule.allowed_tabs or "").strip():
+                    custom_list = [x.strip() for x in rule.allowed_tabs.split(",") if x.strip()]
+                    enabled_set = {dt for dt in custom_list if dt in SUPPORTED_DOCTYPES}
+                    break
+        except Exception:
+            pass
+
+    allowed = []
+    for dt, _ in TAB_FIELD_MAP:
+        if dt in enabled_set and (frappe.has_permission(dt, "create", user=user) or frappe.has_permission(dt, "read", user=user)):
+            allowed.append(dt)
+    return allowed or ["Quotation"]
+
 def _assert_erp_user():
     user = frappe.session.user
     if not user or user == "Guest":
@@ -25,7 +58,10 @@ def get_context(context):
     context.no_cache = 1
     context.company_name = frappe.db.get_single_value("Global Defaults", "default_company") or "A1ITS ERP"
     context.current_user = frappe.session.user
-    context.default_dt = (frappe.form_dict.get("doctype") or "Quotation").strip()
+    allowed = _get_allowed_tabs_for_user(frappe.session.user)
+    req_dt = (frappe.form_dict.get("doctype") or "").strip()
+    context.allowed_tabs = allowed
+    context.default_dt = req_dt if req_dt in allowed else (allowed[0] if allowed else "Quotation")
 
 @frappe.whitelist()
 def get_mobile_erp_bootstrap(doctype="Quotation"):
@@ -94,6 +130,7 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
         "recent": recent,
         "default_print_format": default_pf,
         "print_formats": print_formats,
+        "allowed_tabs": _get_allowed_tabs_for_user(frappe.session.user),
     }
 
 @frappe.whitelist()
