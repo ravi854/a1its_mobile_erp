@@ -1,18 +1,25 @@
 {
   "name": "A1ITS Mobile ERP",
   "short_name": "Mobile ERP",
-  "description": "Mobile Selling, Buying & Payment Entry App for ERPNext v16",
+  "description": "Mobile Selling, Buying & Payment Entry App for ERPNext",
   "start_url": "/erp-mobile",
-  "scope": "/",
+  "scope": "/erp-mobile",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0f172a",
   "theme_color": "#0284c7",
   "icons": [
     {
-      "src": "/files/a1its_mobile_erp_logo.png",
-      "sizes": "120x120",
-      "type": "image/png"
+      "src": "/assets/a1its_mobile_erp/images/mobile_erp_192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/assets/a1its_mobile_erp/images/mobile_erp_512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }

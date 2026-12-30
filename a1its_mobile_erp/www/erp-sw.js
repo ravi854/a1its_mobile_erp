@@ -1,5 +1,5 @@
-const CACHE_NAME = "a1its-mobile-erp-v8";
-const PRECACHE = ["/erp-mobile", "/erp-manifest.json", "/files/a1its_mobile_erp_logo.png"];
+const CACHE_NAME = "a1its-mobile-erp-v9";
+const PRECACHE = ["/erp-mobile", "/erp-manifest.json", "/assets/a1its_mobile_erp/images/mobile_erp_192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
