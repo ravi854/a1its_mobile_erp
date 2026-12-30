@@ -77,6 +77,12 @@
           <input type="checkbox" id="me-upd-stock" checked style="width:18px;height:18px;"> Update Stock
         </label>
       </div>
+      <div id="me-comm-wrap" style="display:grid;grid-template-columns:1.5fr 0.8fr;gap:8px;margin-bottom:9px;">
+        <select id="me-sales-partner" class="me-in" style="margin-bottom:0;">
+          <option value="">Sales Partner / Commission (None)</option>
+        </select>
+        <input type="number" step="0.01" min="0" max="100" id="me-comm-rate" onfocus="this.select()" class="me-in" style="margin-bottom:0;" placeholder="Comm %">
+      </div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:9px;">
         <label style="display:block;font-size:11.5px;font-weight:800;color:#475569;margin-bottom:4px;">Search Item by Name or Code *</label>
         <div style="position:relative;margin-bottom:8px;">
@@ -238,6 +244,12 @@
             const lbl = isBuy ? "Select Supplier *" : "Select Customer *";
             partySel.innerHTML = `<option value="">${lbl}</option>` + list.map((p) => `<option value="${esc(p.name)}">${esc(p.supplier_name || p.customer_name || p.name)}</option>`).join("");
         }
+        const spSel = document.getElementById("me-sales-partner");
+        if (spSel) {
+            const curSp = spSel.value;
+            spSel.innerHTML = `<option value="">Sales Partner / Commission (None)</option>` + (DATA.sales_partners || []).map((sp) => `<option value="${esc(sp.name)}" data-rate="${Number(sp.commission_rate || 0)}">${esc(sp.partner_name || sp.name)} (${Number(sp.commission_rate || 0)}%)</option>`).join("");
+            if (curSp) spSel.value = curSp;
+        }
         const peType = document.getElementById("pe-type");
         const peParty = document.getElementById("pe-party");
         if (peType && peParty) {
@@ -328,6 +340,7 @@
                         <span class="me-badge" style="background:${stBg};">${esc(m.status)}</span>
                     </div>
                     ${rowsHtml}
+                    ${m.sales_partner ? `<div style="text-align:right;margin-top:8px;font-size:12.5px;color:#0369a1;font-weight:700;">Sales Partner: ${esc(m.sales_partner)} (${Number(m.commission_rate || 0)}%) &bull; Commission: R ${Number(m.total_commission || 0).toFixed(2)}</div>` : ""}
                     <div style="text-align:right;margin-top:12px;font-size:15px;font-weight:900;color:#0f172a;">
                         ${m.taxes ? `<span style="font-size:12.5px;color:#64748b;font-weight:600;margin-right:10px;">VAT/Tax: R ${Number(m.taxes).toFixed(2)}</span>` : ""}
                         Grand Total: R ${Number(m.total || 0).toFixed(2)}
@@ -364,6 +377,8 @@
                             loadOpenInvoicesForPe();
                         } else {
                             if (m.party_id) document.getElementById("me-party").value = m.party_id;
+                            if (document.getElementById("me-sales-partner")) document.getElementById("me-sales-partner").value = m.sales_partner || "";
+                            if (document.getElementById("me-comm-rate")) document.getElementById("me-comm-rate").value = m.commission_rate > 0 ? m.commission_rate : "";
                             if (m.date) document.getElementById("me-date").value = m.date;
                             LINES = (m.items || []).map((it) => ({
                                 item_code: it.item_code,
@@ -558,6 +573,8 @@
         document.getElementById("me-item-form").style.display = isPay ? "none" : "block";
         document.getElementById("me-pay-form").style.display = isPay ? "block" : "none";
         document.getElementById("me-stock-wrap").style.display = curDt === "Sales Invoice" ? "flex" : "none";
+        const isSelling = ["Quotation", "Sales Order", "Sales Invoice"].includes(curDt);
+        document.getElementById("me-comm-wrap").style.display = isSelling ? "grid" : "none";
         const isRfq = curDt === "Request for Quotation";
         document.getElementById("me-rate-wrap").style.display = isRfq ? "none" : "block";
         document.getElementById("me-qty-rate-grid").style.gridTemplateColumns = isRfq ? "1fr 1fr" : "1fr 1.2fr 1fr";
@@ -593,6 +610,8 @@
                 doc_date: document.getElementById("me-date").value,
                 doc_name: editDocName,
                 update_stock: document.getElementById("me-upd-stock").checked ? 1 : 0,
+                sales_partner: document.getElementById("me-sales-partner").value,
+                commission_rate: document.getElementById("me-comm-rate").value,
                 items: LINES,
             };
         }
@@ -719,6 +738,11 @@
             document.getElementById("me-rate").value = "";
         };
 
+        document.getElementById("me-sales-partner").onchange = function () {
+            const opt = this.options[this.selectedIndex];
+            const cr = opt ? parseFloat(opt.getAttribute("data-rate") || "0") : 0;
+            document.getElementById("me-comm-rate").value = cr > 0 ? cr : "";
+        };
         document.getElementById("pe-type").onchange = () => { syncPartyDropdowns(); loadOpenInvoicesForPe(); };
         document.getElementById("pe-party").onchange = loadOpenInvoicesForPe;
         document.getElementById("me-cancel-edit").onclick = () => { clearEditMode(); LINES = []; renderLines(); };

@@ -35,6 +35,7 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
 
     company = frappe.db.get_single_value("Global Defaults", "default_company") or frappe.get_all("Company", pluck="name")[0]
     customers = frappe.get_all("Customer", filters={"disabled": 0}, fields=["name", "customer_name"], order_by="customer_name asc", limit_page_length=250)
+    sales_partners = frappe.get_all("Sales Partner", fields=["name", "partner_name", "commission_rate"], order_by="partner_name asc", limit_page_length=100) if frappe.db.exists("DocType", "Sales Partner") else []
     suppliers = frappe.get_all("Supplier", filters={"disabled": 0}, fields=["name", "supplier_name"], order_by="supplier_name asc", limit_page_length=250)
     items = frappe.get_all("Item", filters={"disabled": 0}, fields=["name", "item_name", "standard_rate", "stock_uom"], order_by="item_name asc", limit_page_length=250)
 
@@ -89,6 +90,7 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
     return {
         "company": company,
         "customers": customers,
+        "sales_partners": sales_partners,
         "suppliers": suppliers,
         "items": items,
         "recent": recent,
@@ -188,7 +190,12 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "reference_date": data.get("posting_date") or today(),
             "references": refs,
         })
-        edit_name = (data.get("doc_name") or "").strip()
+        if doctype in ("Quotation", "Sales Order", "Sales Invoice") and data.get("sales_partner"):
+        doc_dict["sales_partner"] = data.get("sales_partner")
+        if data.get("commission_rate") not in (None, ""):
+            doc_dict["commission_rate"] = flt(data.get("commission_rate"))
+
+    edit_name = (data.get("doc_name") or "").strip()
         if edit_name and frappe.db.exists("Payment Entry", edit_name):
             pe = frappe.get_doc("Payment Entry", edit_name)
             if pe.docstatus != 0:
@@ -382,6 +389,9 @@ def get_mobile_erp_doc_detail(doctype, name):
         "party_id": party_id,
         "party_phone": party_phone,
         "party_email": party_email,
+        "sales_partner": getattr(doc, "sales_partner", "") or "",
+        "commission_rate": flt(getattr(doc, "commission_rate", 0)),
+        "total_commission": flt(getattr(doc, "total_commission", 0)),
         "docstatus": doc.docstatus,
         "status": getattr(doc, "status", "Draft" if doc.docstatus == 0 else "Submitted"),
         "party": party,
