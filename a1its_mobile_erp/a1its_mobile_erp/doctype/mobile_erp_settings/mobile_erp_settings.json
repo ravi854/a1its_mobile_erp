@@ -9,6 +9,7 @@
   "sec_global",
   "enable_quotation",
   "enable_sales_order",
+  "enable_delivery_note",
   "enable_sales_invoice",
   "enable_payment_entry",
   "col_buy",
@@ -36,6 +37,12 @@
    "fieldname": "enable_sales_order",
    "fieldtype": "Check",
    "label": "Sales Order"
+  },
+  {
+   "default": "1",
+   "fieldname": "enable_delivery_note",
+   "fieldtype": "Check",
+   "label": "Delivery Note"
   },
   {
    "default": "1",

@@ -7,6 +7,7 @@ no_cache = 1
 SUPPORTED_DOCTYPES = {
     "Quotation",
     "Sales Order",
+    "Delivery Note",
     "Sales Invoice",
     "Request for Quotation",
     "Purchase Order",
@@ -18,6 +19,7 @@ SUPPORTED_DOCTYPES = {
 TAB_FIELD_MAP = [
     ("Quotation", "enable_quotation"),
     ("Sales Order", "enable_sales_order"),
+    ("Delivery Note", "enable_delivery_note"),
     ("Sales Invoice", "enable_sales_invoice"),
     ("Request for Quotation", "enable_rfq"),
     ("Purchase Order", "enable_purchase_order"),
@@ -89,8 +91,8 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
             order_by="creation desc",
             limit_page_length=15,
         )
-    elif doctype in ("Quotation", "Sales Order", "Sales Invoice"):
-        date_fld = "posting_date" if doctype == "Sales Invoice" else "transaction_date"
+    elif doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice"):
+        date_fld = "posting_date" if doctype in ("Delivery Note", "Sales Invoice") else "transaction_date"
         recent = frappe.get_all(
             doctype,
             fields=["name", "customer_name", date_fld, "grand_total", "status", "docstatus"],
@@ -278,6 +280,14 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "delivery_date": due_date,
             "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "delivery_date": due_date, "warehouse": wh} for r in rows],
         })
+    elif doctype == "Delivery Note":
+        if not data.get("party"):
+            frappe.throw("Select a Customer.")
+        doc_dict.update({
+            "customer": data.get("party"),
+            "posting_date": dt_date,
+            "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
+        })
     elif doctype == "Sales Invoice":
         if not data.get("party"):
             frappe.throw("Select a Customer.")
@@ -324,7 +334,7 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
         })
 
-    if doctype in ("Quotation", "Sales Order", "Sales Invoice") and data.get("sales_partner"):
+    if doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice") and data.get("sales_partner"):
         doc_dict["sales_partner"] = data.get("sales_partner")
         if data.get("commission_rate") not in (None, ""):
             doc_dict["commission_rate"] = flt(data.get("commission_rate"))
@@ -355,7 +365,9 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     _assert_erp_user()
     mappers = {
         ("Quotation", "Sales Order"): "erpnext.selling.doctype.quotation.quotation.make_sales_order",
+        ("Sales Order", "Delivery Note"): "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note",
         ("Sales Order", "Sales Invoice"): "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice",
+        ("Delivery Note", "Sales Invoice"): "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice",
         ("Purchase Order", "Purchase Receipt"): "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
         ("Purchase Order", "Purchase Invoice"): "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice",
     }

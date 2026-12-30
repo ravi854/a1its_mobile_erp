@@ -2,6 +2,7 @@
     const MOBILE_DOCTYPES = [
         "Quotation",
         "Sales Order",
+        "Delivery Note",
         "Sales Invoice",
         "Request for Quotation",
         "Purchase Order",
@@ -36,6 +37,7 @@
     const ALL_TABS = [
         "Quotation",
         "Sales Order",
+        "Delivery Note",
         "Sales Invoice",
         "Request for Quotation",
         "Purchase Order",
