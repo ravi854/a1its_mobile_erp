@@ -336,3 +336,18 @@ def submit_mobile_erp_doc(doctype, name):
         doc.submit()
         frappe.db.commit()
     return {"ok": 1, "name": doc.name}
+
+@frappe.whitelist()
+def search_mobile_items(query=""):
+    _assert_erp_user()
+    q = (query or "").strip()
+    filters = {"disabled": 0}
+    or_filters = [["name", "like", f"%{q}%"], ["item_name", "like", f"%{q}%"]] if q else None
+    return frappe.get_all(
+        "Item",
+        filters=filters,
+        or_filters=or_filters,
+        fields=["name", "item_name", "standard_rate", "stock_uom"],
+        order_by="item_name asc",
+        limit_page_length=40,
+    )

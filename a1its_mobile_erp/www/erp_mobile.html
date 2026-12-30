@@ -75,8 +75,14 @@
         </label>
       </div>
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin-bottom:9px;">
-        <label style="display:block;font-size:11.5px;font-weight:800;color:#475569;margin-bottom:4px;">Product / Service Item *</label>
-        <select id="me-item" class="me-in" style="margin-bottom:8px;"></select>
+        <label style="display:block;font-size:11.5px;font-weight:800;color:#475569;margin-bottom:4px;">Search Item by Name or Code *</label>
+        <div style="position:relative;margin-bottom:8px;">
+          <input type="text" id="me-item-search" class="me-in" style="margin-bottom:0;padding-right:34px;" placeholder="Type item name or SKU code..." autocomplete="off">
+          <input type="hidden" id="me-item-code">
+          <input type="hidden" id="me-item-name">
+          <button type="button" id="me-item-clear" style="display:none;position:absolute;right:8px;top:7px;width:28px;height:28px;border:none;border-radius:50%;background:#e2e8f0;color:#334155;font-weight:900;cursor:pointer;">&times;</button>
+          <div id="me-item-results" style="display:none;max-height:210px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;margin-top:4px;box-shadow:0 8px 20px rgba(15,23,42,0.12);"></div>
+        </div>
         <div id="me-qty-rate-grid" style="display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:8px;align-items:end;">
           <div>
             <label style="display:block;font-size:11px;font-weight:700;color:#64748b;margin-bottom:3px;">Qty</label>
@@ -436,10 +442,7 @@
                 if (d.message) {
                     DATA = d.message;
                     syncPartyDropdowns();
-                    const itSel = document.getElementById("me-item");
-                    if (itSel) {
-                        itSel.innerHTML = `<option value="">Select Item *</option>` + (DATA.items || []).map((it) => `<option value="${esc(it.name)}" data-rate="${it.standard_rate || 0}" data-name="${esc(it.item_name)}">${esc(it.item_name)} (${esc(it.name)})</option>`).join("");
-                    }
+
                     renderRecent();
                 }
             });
@@ -498,19 +501,92 @@
             if (b) selectDoctype(b.getAttribute("data-dt"));
         };
 
-        document.getElementById("me-item").onchange = function () {
-            const opt = this.options[this.selectedIndex];
-            if (opt) document.getElementById("me-rate").value = opt.getAttribute("data-rate") || "0";
+        const itemSearchIn = document.getElementById("me-item-search");
+        const itemCodeHid = document.getElementById("me-item-code");
+        const itemNameHid = document.getElementById("me-item-name");
+        const itemClearBtn = document.getElementById("me-item-clear");
+        const itemResBox = document.getElementById("me-item-results");
+        let searchTimer = null;
+
+        const renderItemMatches = (matches) => {
+            if (!matches.length) {
+                itemResBox.innerHTML = `<div style="padding:10px;color:#64748b;font-size:13px;">No matching items found.</div>`;
+                itemResBox.style.display = "block";
+                return;
+            }
+            itemResBox.innerHTML = matches.slice(0, 30).map((it) => `
+                <div class="me-it-opt" data-code="${esc(it.name)}" data-name="${esc(it.item_name || it.name)}" data-rate="${Number(it.standard_rate || 0)}" style="padding:10px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <div>
+                        <div style="font-weight:800;font-size:13.5px;color:#0f172a;">${esc(it.item_name || it.name)}</div>
+                        <div style="font-size:11.5px;color:#64748b;">Code: ${esc(it.name)}</div>
+                    </div>
+                    <div style="font-weight:800;font-size:12.5px;color:#0284c7;white-space:nowrap;">R ${Number(it.standard_rate || 0).toFixed(2)}</div>
+                </div>
+            `).join("");
+            itemResBox.style.display = "block";
+            itemResBox.querySelectorAll(".me-it-opt").forEach((row) => {
+                row.onclick = () => {
+                    const code = row.getAttribute("data-code");
+                    const iname = row.getAttribute("data-name");
+                    const rate = row.getAttribute("data-rate") || "0";
+                    itemCodeHid.value = code;
+                    itemNameHid.value = iname;
+                    itemSearchIn.value = `${iname} (${code})`;
+                    document.getElementById("me-rate").value = rate;
+                    itemResBox.style.display = "none";
+                    itemClearBtn.style.display = "block";
+                };
+            });
+        };
+
+        const filterItemsNow = (qStr) => {
+            const q = (qStr || "").trim().toLowerCase();
+            const localMatches = (DATA.items || []).filter((it) =>
+                !q || (it.name || "").toLowerCase().includes(q) || (it.item_name || "").toLowerCase().includes(q)
+            );
+            renderItemMatches(localMatches);
+            if (q.length >= 2) {
+                clearTimeout(searchTimer);
+                searchTimer = setTimeout(() => {
+                    fetch("/api/method/a1its_mobile_erp.www.erp_mobile.search_mobile_items?query=" + encodeURIComponent(qStr.trim()))
+                        .then((r) => r.json())
+                        .then((d) => {
+                            if (d.message) renderItemMatches(d.message);
+                        })
+                        .catch(() => {});
+                }, 220);
+            }
+        };
+
+        itemSearchIn.onfocus = () => filterItemsNow(itemSearchIn.value);
+        itemSearchIn.oninput = () => {
+            itemCodeHid.value = "";
+            itemClearBtn.style.display = itemSearchIn.value ? "block" : "none";
+            filterItemsNow(itemSearchIn.value);
+        };
+        itemClearBtn.onclick = () => {
+            itemSearchIn.value = "";
+            itemCodeHid.value = "";
+            itemNameHid.value = "";
+            itemClearBtn.style.display = "none";
+            itemResBox.style.display = "none";
+            itemSearchIn.focus();
         };
 
         document.getElementById("me-add-line").onclick = () => {
-            const sel = document.getElementById("me-item");
-            const opt = sel.options[sel.selectedIndex];
-            if (!opt || !opt.value) return alert("Select an Item first.");
+            const code = itemCodeHid.value.trim();
+            if (!code) return alert("Search and tap an Item from the list first.");
+            const iname = itemNameHid.value || code;
             const qty = parseFloat(document.getElementById("me-qty").value || "1") || 1;
             const rate = parseFloat(document.getElementById("me-rate").value || "0") || 0;
-            LINES.push({ item_code: opt.value, item_name: opt.getAttribute("data-name") || opt.value, qty, rate });
+            LINES.push({ item_code: code, item_name: iname, qty, rate });
             renderLines();
+            itemSearchIn.value = "";
+            itemCodeHid.value = "";
+            itemNameHid.value = "";
+            itemClearBtn.style.display = "none";
+            itemResBox.style.display = "none";
+            document.getElementById("me-qty").value = "1";
         };
 
         document.getElementById("pe-type").onchange = () => { syncPartyDropdowns(); loadOpenInvoicesForPe(); };
