@@ -19,11 +19,15 @@
                         window.location.href = "/erp-mobile?doctype=" + encodeURIComponent(dt);
                     });
                     frm.add_custom_button(__("💬 WhatsApp PDF"), () => {
-                        const pdfUrl = `${window.location.origin}/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(frm.doc.name)}`;
+                        const pf = (frm.meta && frm.meta.default_print_format) || "Standard";
+                        const pdfUrl = `${window.location.origin}/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(frm.doc.name)}&format=${encodeURIComponent(pf)}`;
                         const party = frm.doc.customer_name || frm.doc.supplier_name || frm.doc.party_name || "";
                         const total = frm.doc.grand_total || frm.doc.paid_amount || 0;
                         const text = encodeURIComponent(`Hi ${party}, here is your ${dt} (${frm.doc.name}) for R ${Number(total).toFixed(2)}: ${pdfUrl}`);
-                        window.open(`https://wa.me{text}`, "_blank", "noopener,noreferrer");
+                        const rawPhone = String(frm.doc.contact_mobile || frm.doc.contact_phone || "").replace(/\D+/g, "");
+                        const waPhone = rawPhone.startsWith("0") && rawPhone.length >= 10 ? ("27" + rawPhone.slice(1)) : rawPhone;
+                        const waUrl = ["https:/", "wa.me", waPhone ? `${waPhone}?text=${text}` : `?text=${text}`].join("/");
+                        window.open(waUrl, "_blank", "noopener,noreferrer");
                     });
                 }
             },
