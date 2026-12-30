@@ -71,12 +71,29 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
             limit_page_length=15,
         )
 
+    default_pf = (
+        frappe.db.get_value("Property Setter", {"doc_type": doctype, "property": "default_print_format"}, "value")
+        or frappe.get_meta(doctype).default_print_format
+    )
+    print_formats = frappe.get_all(
+        "Print Format",
+        filters={"doc_type": doctype, "disabled": 0},
+        pluck="name",
+        order_by="name asc",
+    )
+    if not default_pf:
+        default_pf = f"A1ITS Mobile {doctype}" if f"A1ITS Mobile {doctype}" in print_formats else "Standard"
+    if "Standard" not in print_formats:
+        print_formats.insert(0, "Standard")
+
     return {
         "company": company,
         "customers": customers,
         "suppliers": suppliers,
         "items": items,
         "recent": recent,
+        "default_print_format": default_pf,
+        "print_formats": print_formats,
     }
 
 @frappe.whitelist()

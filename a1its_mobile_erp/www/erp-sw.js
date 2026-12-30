@@ -1,4 +1,4 @@
-const CACHE_NAME = "a1its-mobile-erp-v13";
+const CACHE_NAME = "a1its-mobile-erp-v14";
 const PRECACHE = ["/erp-mobile", "/erp-manifest.json", "/assets/a1its_mobile_erp/images/mobile_erp_192.png"];
 
 self.addEventListener("install", (e) => {

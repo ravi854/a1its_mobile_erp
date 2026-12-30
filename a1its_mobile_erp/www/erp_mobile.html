@@ -131,9 +131,10 @@
   <div id="me-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:999;padding:12px;overflow-y:auto;">
     <div style="max-width:680px;margin:0 auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px;">
-        <div>
+        <div style="flex:1;min-width:0;">
           <div id="md-sub" style="font-size:11px;font-weight:800;color:#0284c7;text-transform:uppercase;"></div>
           <div id="md-title" style="font-size:17px;font-weight:900;color:#0f172a;"></div>
+          <select id="md-fmt-sel" style="display:none;margin-top:6px;height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:0 8px;font-size:12.5px;font-weight:700;max-width:100%;"></select>
         </div>
         <button type="button" id="md-close" style="border:none;background:#f1f5f9;color:#0f172a;width:36px;height:36px;border-radius:50%;font-size:18px;font-weight:900;cursor:pointer;">&times;</button>
       </div>
@@ -298,6 +299,7 @@
                     document.getElementById("md-edit-btn").onclick = () => {
                         editDocName = name;
                         document.getElementById("me-modal").style.display = "none";
+        const fs = document.getElementById("md-fmt-sel"); if (fs) fs.style.display = "none";
                         document.getElementById("me-form-title").textContent = "Editing Draft: " + name;
                         document.getElementById("me-cancel-edit").style.display = "inline-block";
                         document.getElementById("me-save-draft").textContent = "Update Draft";
@@ -342,37 +344,50 @@
             });
     };
 
-    const openInAppPrint = (dt, name) => {
+    const openInAppPrint = (dt, name, chosenFmt) => {
         const modal = document.getElementById("me-modal");
         const body = document.getElementById("md-body");
         const frame = document.getElementById("md-frame");
         const acts = document.getElementById("md-actions");
-        document.getElementById("md-sub").textContent = dt + " • Mobile Print Preview";
+        const fmtSel = document.getElementById("md-fmt-sel");
+
+        document.getElementById("md-sub").textContent = dt + " • Print & PDF Preview";
         document.getElementById("md-title").textContent = name;
         body.style.display = "none";
         frame.style.display = "block";
-        const fmtName = dt === "Payment Entry" ? "Standard" : ("A1ITS Mobile " + dt);
-        const printUrl = `/printview?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(fmtName)}&no_letterhead=0`;
-        const dlUrl = `/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(fmtName)}`;
+
+        const availFmts = (DATA.print_formats && DATA.print_formats.length) ? DATA.print_formats : ["Standard"];
+        const activeFmt = chosenFmt || DATA.default_print_format || availFmts[0] || "Standard";
+        if (fmtSel) {
+            fmtSel.style.display = "inline-block";
+            fmtSel.innerHTML = availFmts.map((f) => `<option value="${esc(f)}" ${f === activeFmt ? "selected" : ""}>Format: ${esc(f)}</option>`).join("");
+            fmtSel.onchange = () => openInAppPrint(dt, name, fmtSel.value);
+        }
+
+        const printUrl = `/printview?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(activeFmt)}&no_letterhead=0`;
+        const dlUrl = `/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(activeFmt)}`;
 
         frame.onload = () => {
             try {
                 const doc = frame.contentDocument || frame.contentWindow.document;
+                const fw = frame.clientWidth || 340;
+                const scale = Math.min(1, (fw - 12) / 680);
                 const st = doc.createElement("style");
                 st.textContent = `
                     html, body { margin: 0 !important; padding: 0 !important; background: #ffffff !important; overflow-x: auto !important; }
                     .action-banner, .print-format-gutter > .text-right, nav, header { display: none !important; }
                     .print-format-gutter { background: #ffffff !important; padding: 4px !important; margin: 0 !important; }
                     .print-format {
-                        width: 100% !important;
-                        max-width: 100% !important;
+                        width: 680px !important;
+                        max-width: 680px !important;
                         min-height: auto !important;
-                        padding: 10px !important;
+                        padding: 12px !important;
                         margin: 0 !important;
                         box-shadow: none !important;
-                        font-size: 12px !important;
+                        word-break: normal !important;
+                        overflow-wrap: break-word !important;
+                        zoom: ${scale.toFixed(3)};
                     }
-                    .print-format table { font-size: 11.5px !important; }
                 `;
                 doc.head.appendChild(st);
             } catch (e) {}
@@ -388,11 +403,15 @@
         document.getElementById("md-print-now").onclick = () => {
             try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { window.print(); }
         };
-        document.getElementById("md-back-doc").onclick = () => openInAppDoc(dt, name);
+        document.getElementById("md-back-doc").onclick = () => {
+            if (fmtSel) fmtSel.style.display = "none";
+            openInAppDoc(dt, name);
+        };
     };
 
     document.getElementById("md-close").onclick = () => {
         document.getElementById("me-modal").style.display = "none";
+        const fs = document.getElementById("md-fmt-sel"); if (fs) fs.style.display = "none";
         document.getElementById("md-frame").src = "about:blank";
     };
 
