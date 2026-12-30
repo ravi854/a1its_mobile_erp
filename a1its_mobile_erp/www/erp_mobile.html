@@ -63,7 +63,10 @@
   </div>
 
   <div class="me-card">
-    <h4 id="me-form-title" style="margin-top:0;">New Quotation</h4>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+      <h4 id="me-form-title" style="margin:0;">New Quotation</h4>
+      <button type="button" id="me-cancel-edit" class="me-badge" style="display:none;background:#fee2e2;color:#991b1b;border:none;cursor:pointer;">&times; Cancel Edit</button>
+    </div>
 
     <!-- Standard Itemized Form (7 DocTypes) -->
     <div id="me-item-form">
@@ -171,6 +174,7 @@
     };
 
     let curDt = "{{ default_dt }}" || "Quotation";
+    let editDocName = "";
     let DATA = { customers: [], suppliers: [], items: [], recent: [] };
     let LINES = [];
 
@@ -281,7 +285,8 @@
                 `;
 
                 const subBtn = m.docstatus === 0
-                    ? `<button type="button" id="md-sub-btn" class="me-btn me-btn-green" style="flex:1;height:40px;font-size:13px;">&#10003; Submit Now</button>`
+                    ? `<button type="button" id="md-edit-btn" class="me-btn me-btn-amber" style="flex:1;height:40px;font-size:13px;">&#9998; Edit / Add Items</button>
+                       <button type="button" id="md-sub-btn" class="me-btn me-btn-green" style="flex:1;height:40px;font-size:13px;">&#10003; Submit Now</button>`
                     : "";
                 acts.innerHTML = `
                     ${subBtn}
@@ -289,6 +294,35 @@
                     <button type="button" id="md-desk-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#334155;">Full Desk Form</button>
                 `;
 
+                if (document.getElementById("md-edit-btn")) {
+                    document.getElementById("md-edit-btn").onclick = () => {
+                        editDocName = name;
+                        document.getElementById("me-modal").style.display = "none";
+                        document.getElementById("me-form-title").textContent = "Editing Draft: " + name;
+                        document.getElementById("me-cancel-edit").style.display = "inline-block";
+                        document.getElementById("me-save-draft").textContent = "Update Draft";
+                        document.getElementById("me-save-submit").innerHTML = "&#10003; Update &amp; Submit";
+                        if (dt === "Payment Entry") {
+                            if (m.payment_type) document.getElementById("pe-type").value = m.payment_type;
+                            syncPartyDropdowns();
+                            if (m.party_id) document.getElementById("pe-party").value = m.party_id;
+                            document.getElementById("pe-amt").value = m.total || "";
+                            document.getElementById("pe-ref").value = m.reference_no || "";
+                            loadOpenInvoicesForPe();
+                        } else {
+                            if (m.party_id) document.getElementById("me-party").value = m.party_id;
+                            if (m.date) document.getElementById("me-date").value = m.date;
+                            LINES = (m.items || []).map((it) => ({
+                                item_code: it.item_code,
+                                item_name: it.item_name || it.item_code,
+                                qty: Number(it.qty || 1),
+                                rate: Number(it.rate || 0),
+                            }));
+                            renderLines();
+                        }
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                    };
+                }
                 if (document.getElementById("md-sub-btn")) {
                     document.getElementById("md-sub-btn").onclick = () => {
                         fetch("/api/method/a1its_mobile_erp.www.erp_mobile.submit_mobile_erp_doc", {
@@ -420,8 +454,18 @@
         });
     };
 
+    const clearEditMode = () => {
+        editDocName = "";
+        const ce = document.getElementById("me-cancel-edit");
+        if (ce) ce.style.display = "none";
+        document.getElementById("me-form-title").textContent = "New " + curDt;
+        document.getElementById("me-save-draft").textContent = "Save Draft";
+        document.getElementById("me-save-submit").innerHTML = "&#10003; Save &amp; Submit";
+    };
+
     const selectDoctype = (dt) => {
         curDt = dt;
+        clearEditMode();
         document.querySelectorAll("#me-pills .me-pill").forEach((b) => {
             b.classList.toggle("active", b.getAttribute("data-dt") === curDt);
         });
@@ -452,6 +496,7 @@
         let payload = {};
         if (curDt === "Payment Entry") {
             const selInvs = Array.from(document.querySelectorAll("#pe-invoices-box .pe-inv-chk:checked")).map((c) => c.value);
+            payload.doc_name = editDocName;
             payload = {
                 payment_type: document.getElementById("pe-type").value,
                 party: document.getElementById("pe-party").value,
@@ -464,6 +509,7 @@
             payload = {
                 party: document.getElementById("me-party").value,
                 doc_date: document.getElementById("me-date").value,
+                doc_name: editDocName,
                 update_stock: document.getElementById("me-upd-stock").checked ? 1 : 0,
                 items: LINES,
             };
@@ -591,6 +637,7 @@
 
         document.getElementById("pe-type").onchange = () => { syncPartyDropdowns(); loadOpenInvoicesForPe(); };
         document.getElementById("pe-party").onchange = loadOpenInvoicesForPe;
+        document.getElementById("me-cancel-edit").onclick = () => { clearEditMode(); LINES = []; renderLines(); };
         document.getElementById("me-save-draft").onclick = () => submitDoc(0);
         document.getElementById("me-save-submit").onclick = () => submitDoc(1);
 

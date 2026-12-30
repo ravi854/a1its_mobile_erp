@@ -171,7 +171,23 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "reference_date": data.get("posting_date") or today(),
             "references": refs,
         })
-        pe.insert()
+        edit_name = (data.get("doc_name") or "").strip()
+        if edit_name and frappe.db.exists("Payment Entry", edit_name):
+            pe = frappe.get_doc("Payment Entry", edit_name)
+            if pe.docstatus != 0:
+                frappe.throw("Only Draft Payment Entries can be edited.")
+            pe.payment_type = ptype
+            pe.party_type = party_type
+            pe.party = party
+            pe.paid_from = party_acc if ptype == "Receive" else cash_acc
+            pe.paid_to = cash_acc if ptype == "Receive" else party_acc
+            pe.paid_amount = amt
+            pe.received_amount = amt
+            pe.reference_no = data.get("reference_no") or "MOBILE-EFT"
+            pe.set("references", refs)
+            pe.save()
+        else:
+            pe.insert()
         if do_submit:
             pe.submit()
         frappe.db.commit()
@@ -252,8 +268,21 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
         })
 
-    doc = frappe.get_doc(doc_dict)
-    doc.insert()
+    edit_name = (data.get("doc_name") or "").strip()
+    if edit_name and frappe.db.exists(doctype, edit_name):
+        doc = frappe.get_doc(doctype, edit_name)
+        if doc.docstatus != 0:
+            frappe.throw(f"Only Draft {doctype} records can be edited.")
+        for k, v in doc_dict.items():
+            if k not in ("doctype", "items", "suppliers"):
+                setattr(doc, k, v)
+        if "suppliers" in doc_dict:
+            doc.set("suppliers", doc_dict["suppliers"])
+        doc.set("items", doc_dict["items"])
+        doc.save()
+    else:
+        doc = frappe.get_doc(doc_dict)
+        doc.insert()
     if do_submit:
         doc.submit()
     frappe.db.commit()
@@ -312,10 +341,18 @@ def get_mobile_erp_doc_detail(doctype, name):
             "outstanding_amount": flt(rf.outstanding_amount),
             "allocated_amount": flt(rf.allocated_amount),
         })
+    party_id = (
+        getattr(doc, "party_name", None)
+        or getattr(doc, "customer", None)
+        or getattr(doc, "supplier", None)
+        or getattr(doc, "party", None)
+        or (doc.suppliers[0].supplier if getattr(doc, "suppliers", None) else "")
+    )
     return {
         "doctype": doctype,
         "references": refs_out,
         "name": doc.name,
+        "party_id": party_id,
         "docstatus": doc.docstatus,
         "status": getattr(doc, "status", "Draft" if doc.docstatus == 0 else "Submitted"),
         "party": party,
