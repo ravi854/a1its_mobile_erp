@@ -480,7 +480,7 @@
                     let msg = "Please check required fields and try again.";
                     try {
                         const arr = JSON.parse(d._server_messages || "[]");
-                        if (arr.length) msg = JSON.parse(arr[0]).message || msg;
+                        if (arr.length) msg = String(JSON.parse(arr[0]).message || msg).replace(/<[^>]*>/g, "");
                     } catch (e) {}
                     return alert(msg);
                 }

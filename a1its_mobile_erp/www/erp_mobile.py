@@ -257,6 +257,7 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
     if do_submit:
         doc.submit()
     frappe.db.commit()
+    frappe.clear_messages()
     return {"ok": 1, "name": doc.name, "total": flt(getattr(doc, "grand_total", 0))}
 
 @frappe.whitelist()
