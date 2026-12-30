@@ -286,3 +286,5 @@ app_include_js = "/assets/a1its_mobile_erp/js/mobile_erp.js"
 website_route_rules = [
     {"from_route": "/erp-mobile", "to_route": "erp_mobile"},
 ]
+
+fixtures = [{"dt": "Client Script", "filters": [["module", "=", "A1its Mobile Erp"]]}]
