@@ -1,4 +1,7 @@
 (function () {
+    if (window._a1its_mobile_erp_js_loaded) return;
+    window._a1its_mobile_erp_js_loaded = true;
+
     const MOBILE_DOCTYPES = [
         "Quotation",
         "Sales Order",
@@ -28,23 +31,13 @@
             },
         });
     });
-})();
-
-(function () {
-    const ALL_TABS = [
-        "Quotation",
-        "Sales Order",
-        "Sales Invoice",
-        "Request for Quotation",
-        "Purchase Order",
-        "Purchase Receipt",
-        "Purchase Invoice",
-        "Payment Entry",
-    ];
 
     function openTabPickerDialog(frm, cdt, cdn) {
+        if (window._me_tab_dlg_open) return;
         const row = locals[cdt] && locals[cdt][cdn];
         if (!row) return;
+        window._me_tab_dlg_open = true;
+
         const current = String(row.allowed_tabs || "")
             .split(",")
             .map((s) => s.trim())
@@ -57,7 +50,7 @@
                     fieldname: "tabs_check",
                     label: __("Available Mobile ERP Tabs"),
                     fieldtype: "MultiCheck",
-                    options: ALL_TABS.map((t) => ({
+                    options: MOBILE_DOCTYPES.map((t) => ({
                         label: t,
                         value: t,
                         checked: current.includes(t),
@@ -68,12 +61,28 @@
             primary_action(vals) {
                 const picked = (vals.tabs_check || []).join(", ");
                 frappe.model.set_value(cdt, cdn, "allowed_tabs", picked);
-                frm.refresh_field("user_rules");
+                if (frm) frm.refresh_field("user_rules");
                 d.hide();
             },
         });
+        d.onhide = () => {
+            setTimeout(() => { window._me_tab_dlg_open = false; }, 200);
+        };
         d.show();
     }
+
+    // Works in collapsed grid row AND expanded row on both Frappe v15 & v16
+    document.addEventListener("click", function (e) {
+        const btn = e.target.closest('[data-fieldname="pick_tabs_btn"] button, button[data-fieldname="pick_tabs_btn"], [data-fieldname="pick_tabs_btn"] .btn');
+        if (!btn) return;
+        const rowEl = btn.closest(".grid-row");
+        const cdn = rowEl && rowEl.getAttribute("data-name");
+        if (cdn && window.cur_frm && cur_frm.doctype === "Mobile ERP Settings") {
+            e.preventDefault();
+            e.stopPropagation();
+            openTabPickerDialog(cur_frm, "Mobile ERP User Rule", cdn);
+        }
+    }, true);
 
     frappe.ui.form.on("Mobile ERP User Rule", {
         pick_tabs_btn(frm, cdt, cdn) {
