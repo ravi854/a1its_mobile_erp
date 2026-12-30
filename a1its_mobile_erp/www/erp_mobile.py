@@ -365,11 +365,23 @@ def get_mobile_erp_doc_detail(doctype, name):
         or getattr(doc, "party", None)
         or (doc.suppliers[0].supplier if getattr(doc, "suppliers", None) else "")
     )
+    party_phone = getattr(doc, "contact_mobile", None) or getattr(doc, "contact_phone", None) or ""
+    party_email = getattr(doc, "contact_email", None) or ""
+    if party_id:
+        for p_dt in ("Customer", "Supplier"):
+            if frappe.db.exists(p_dt, party_id):
+                if not party_phone:
+                    party_phone = frappe.db.get_value(p_dt, party_id, "mobile_no") or ""
+                if not party_email:
+                    party_email = frappe.db.get_value(p_dt, party_id, "email_id") or ""
+                break
     return {
         "doctype": doctype,
         "references": refs_out,
         "name": doc.name,
         "party_id": party_id,
+        "party_phone": party_phone,
+        "party_email": party_email,
         "docstatus": doc.docstatus,
         "status": getattr(doc, "status", "Draft" if doc.docstatus == 0 else "Submitted"),
         "party": party,
@@ -406,3 +418,35 @@ def search_mobile_items(query=""):
         order_by="item_name asc",
         limit_page_length=40,
     )
+
+@frappe.whitelist()
+def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"):
+    _assert_erp_user()
+    if doctype not in SUPPORTED_DOCTYPES:
+        frappe.throw("Unsupported DocType.")
+    to_email = (recipient_email or "").strip()
+    if not to_email or "@" not in to_email:
+        frappe.throw("Enter a valid recipient email address.")
+
+    doc = frappe.get_doc(doctype, name)
+    party = (
+        getattr(doc, "customer_name", None)
+        or getattr(doc, "supplier_name", None)
+        or getattr(doc, "party_name", None)
+        or "Valued Partner"
+    )
+    total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
+    pf = print_format or "Standard"
+    pdf_att = frappe.attach_print(doctype, name, file_name=name, print_format=pf)
+
+    frappe.sendmail(
+        recipients=[to_email],
+        subject=f"{doctype} {name} from {doc.company}",
+        message=f"<p>Dear {frappe.utils.escape_html(party)},</p><p>Please find attached your <b>{frappe.utils.escape_html(doctype)} ({frappe.utils.escape_html(name)})</b> for <b>R {total:,.2f}</b>.</p><p>Kind regards,<br>{frappe.utils.escape_html(doc.company)}</p>",
+        attachments=[pdf_att],
+        reference_doctype=doctype,
+        reference_name=name,
+        now=True,
+    )
+    frappe.clear_messages()
+    return {"ok": 1, "sent_to": to_email}

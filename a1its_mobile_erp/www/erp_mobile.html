@@ -247,6 +247,55 @@
         }
     };
 
+    const sendViaEmail = (dt, name, defaultEmail, fmtName) => {
+        const useFmt = fmtName || DATA.default_print_format || "Standard";
+        const toAddr = window.prompt(`Send ${dt} (${name}) PDF to email:`, defaultEmail || "");
+        if (!toAddr || !toAddr.trim()) return;
+        fetch("/api/method/a1its_mobile_erp.www.erp_mobile.email_mobile_erp_doc", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
+            body: JSON.stringify({ doctype: dt, name, recipient_email: toAddr.trim(), print_format: useFmt }),
+        })
+            .then((r) => r.json())
+            .then((d) => {
+                if (d.message && d.message.ok) {
+                    alert(`Sent ${dt} (${name}) PDF to ${d.message.sent_to}!`);
+                } else {
+                    let msg = "Could not send email. Check Outgoing Email Account in ERPNext.";
+                    try {
+                        const arr = JSON.parse(d._server_messages || "[]");
+                        if (arr.length) msg = String(JSON.parse(arr[0]).message || msg).replace(/<[^>]*>/g, "");
+                    } catch (e) {}
+                    alert(msg);
+                }
+            });
+    };
+
+    const shareViaWhatsApp = async (dt, name, party, total, phone, fmtName) => {
+        const useFmt = fmtName || DATA.default_print_format || "Standard";
+        const pdfUrl = `${window.location.origin}/api/method/frappe.utils.print_format.download_pdf?doctype=${encodeURIComponent(dt)}&name=${encodeURIComponent(name)}&format=${encodeURIComponent(useFmt)}`;
+        const summary = `Hi ${party || "there"}, here is your ${dt} (${name}) from {{ company_name }} for R ${Number(total || 0).toFixed(2)}.\nView / Download PDF: ${pdfUrl}`;
+
+        if (navigator.canShare && navigator.share) {
+            try {
+                const resp = await fetch(pdfUrl);
+                if (resp.ok) {
+                    const blob = await resp.blob();
+                    const file = new File([blob], `${name}.pdf`, { type: "application/pdf" });
+                    if (navigator.canShare({ files: [file] })) {
+                        await navigator.share({ title: `${dt} ${name}`, text: summary, files: [file] });
+                        return;
+                    }
+                }
+            } catch (e) {}
+        }
+
+        const digits = String(phone || "").replace(/\D+/g, "");
+        const waNum = digits.startsWith("0") && digits.length >= 10 ? ("27" + digits.slice(1)) : digits;
+        const waUrl = ["https:/", "wa.me", waNum ? `${waNum}?text=${encodeURIComponent(summary)}` : `?text=${encodeURIComponent(summary)}`].join("/");
+        window.open(waUrl, "_blank", "noopener,noreferrer");
+    };
+
     const openInAppDoc = (dt, name) => {
         const modal = document.getElementById("me-modal");
         const body = document.getElementById("md-body");
@@ -291,8 +340,10 @@
                     : "";
                 acts.innerHTML = `
                     ${subBtn}
-                    <button type="button" id="md-pdf-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;">&#128196; Print / PDF View</button>
-                    <button type="button" id="md-desk-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#334155;">Full Desk Form</button>
+                    <button type="button" id="md-wa-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#16a34a;">&#128172; WhatsApp</button>
+                    <button type="button" id="md-em-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#7c3aed;">&#9993; Email</button>
+                    <button type="button" id="md-pdf-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;">&#128196; Print / PDF</button>
+                    <button type="button" id="md-desk-btn" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#334155;">Desk</button>
                 `;
 
                 if (document.getElementById("md-edit-btn")) {
@@ -337,14 +388,16 @@
                         });
                     };
                 }
-                document.getElementById("md-pdf-btn").onclick = () => openInAppPrint(dt, name);
+                document.getElementById("md-wa-btn").onclick = () => shareViaWhatsApp(dt, name, m.party, m.total, m.party_phone, DATA.default_print_format);
+                document.getElementById("md-em-btn").onclick = () => sendViaEmail(dt, name, m.party_email, DATA.default_print_format);
+                document.getElementById("md-pdf-btn").onclick = () => openInAppPrint(dt, name, DATA.default_print_format, m);
                 document.getElementById("md-desk-btn").onclick = () => {
                     window.location.href = `/desk/${encodeURIComponent(dt.toLowerCase().replace(/ /g, "-"))}/${encodeURIComponent(name)}`;
                 };
             });
     };
 
-    const openInAppPrint = (dt, name, chosenFmt) => {
+    const openInAppPrint = (dt, name, chosenFmt, docMeta) => {
         const modal = document.getElementById("me-modal");
         const body = document.getElementById("md-body");
         const frame = document.getElementById("md-frame");
@@ -396,10 +449,20 @@
         frame.src = printUrl;
         modal.style.display = "block";
         acts.innerHTML = `
+            <button type="button" id="md-wa-print" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#16a34a;">&#128172; WhatsApp</button>
+            <button type="button" id="md-em-print" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#7c3aed;">&#9993; Email</button>
             <button type="button" id="md-print-now" class="me-btn me-btn-green" style="flex:1;height:40px;font-size:13px;">&#128424; Print</button>
-            <a href="${dlUrl}" download="${esc(name)}.pdf" class="me-btn" style="flex:1;height:40px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">&#11015; Save PDF</a>
+            <a href="${dlUrl}" download="${esc(name)}.pdf" class="me-btn" style="flex:1;height:40px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;">&#11015; PDF</a>
             <button type="button" id="md-back-doc" class="me-btn" style="flex:1;height:40px;font-size:13px;background:#334155;">Details</button>
         `;
+        document.getElementById("md-wa-print").onclick = () => {
+            const meta = docMeta || {};
+            shareViaWhatsApp(dt, name, meta.party || "", meta.total || 0, meta.party_phone || "", activeFmt);
+        };
+        document.getElementById("md-em-print").onclick = () => {
+            const meta = docMeta || {};
+            sendViaEmail(dt, name, meta.party_email || "", activeFmt);
+        };
         document.getElementById("md-print-now").onclick = () => {
             try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { window.print(); }
         };
