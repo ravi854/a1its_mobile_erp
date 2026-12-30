@@ -43,7 +43,11 @@
     ];
 
     function openTabPickerDialog(frm, cdt, cdn) {
-        const row = locals[cdt][cdn];
+        if (window._me_tab_dlg_open) return;
+        const row = locals[cdt] && locals[cdt][cdn];
+        if (!row) return;
+        window._me_tab_dlg_open = true;
+
         const current = String(row.allowed_tabs || "")
             .split(",")
             .map((s) => s.trim())
@@ -71,20 +75,33 @@
                 d.hide();
             },
         });
+        d.onhide = () => {
+            setTimeout(() => { window._me_tab_dlg_open = false; }, 200);
+        };
         d.show();
     }
 
     frappe.ui.form.on("Mobile ERP Settings", {
         refresh(frm) {
+            frm.add_custom_button(__("Pick Tabs for User Row"), () => {
+                const rows = frm.doc.user_rules || [];
+                if (!rows.length) {
+                    const r = frm.add_child("user_rules");
+                    frm.refresh_field("user_rules");
+                    openTabPickerDialog(frm, r.doctype, r.name);
+                } else {
+                    const last = rows[rows.length - 1];
+                    openTabPickerDialog(frm, last.doctype, last.name);
+                }
+            });
+
             const grid = frm.fields_dict.user_rules && frm.fields_dict.user_rules.grid;
             if (grid && !grid._tab_picker_bound) {
                 grid._tab_picker_bound = true;
-                $(grid.wrapper).on("click focusin", '[data-fieldname="allowed_tabs"] input, [data-fieldname="allowed_tabs"]', function () {
-                    const $row = $(this).closest(".grid-row");
-                    const cdn = $row.attr("data-name");
-                    if (cdn && locals["Mobile ERP User Rule"] && locals["Mobile ERP User Rule"][cdn]) {
-                        openTabPickerDialog(frm, "Mobile ERP User Rule", cdn);
-                    }
+                grid.wrapper.on("click", '[data-fieldname="allowed_tabs"]', function (e) {
+                    e.stopPropagation();
+                    const cdn = $(this).closest(".grid-row").attr("data-name");
+                    if (cdn) openTabPickerDialog(frm, "Mobile ERP User Rule", cdn);
                 });
             }
         },
