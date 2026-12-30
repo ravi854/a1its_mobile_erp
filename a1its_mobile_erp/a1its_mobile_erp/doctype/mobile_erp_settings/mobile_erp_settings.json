@@ -18,7 +18,14 @@
   "enable_purchase_receipt",
   "enable_purchase_invoice",
   "sec_users",
-  "user_rules"
+  "user_rules",
+  "sec_ai",
+  "enable_ai_assistant",
+  "ai_provider_preset",
+  "ai_base_url",
+  "col_ai",
+  "ai_model",
+  "ai_api_key"
  ],
  "fields": [
   {
@@ -94,6 +101,49 @@
    "fieldtype": "Table",
    "label": "User Tab Rules",
    "options": "Mobile ERP User Rule"
+  },
+  {
+   "fieldname": "sec_ai",
+   "fieldtype": "Section Break",
+   "label": "AI Voice & Natural-Language Order Assistant (Optional)"
+  },
+  {
+   "default": "0",
+   "fieldname": "enable_ai_assistant",
+   "fieldtype": "Check",
+   "label": "Enable AI Order Assistant"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_assistant==1",
+   "fieldname": "ai_provider_preset",
+   "fieldtype": "Select",
+   "label": "Provider Preset",
+   "options": "\nOllama (Local / Self-Hosted)\nGoogle Gemini (OpenAI-Compatible)\nOpenAI\nCustom OpenAI-Compatible"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_assistant==1",
+   "description": "e.g. http://localhost:11434/v1 (Ollama) or https://googleapis.com (Gemini) or https://openai.com",
+   "fieldname": "ai_base_url",
+   "fieldtype": "Data",
+   "label": "AI Base URL"
+  },
+  {
+   "fieldname": "col_ai",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_assistant==1",
+   "description": "e.g. llama3.2, gemini-2.5-flash, or gpt-4o-mini",
+   "fieldname": "ai_model",
+   "fieldtype": "Data",
+   "label": "AI Model"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_assistant==1",
+   "description": "Optional for local Ollama; required for Gemini / OpenAI",
+   "fieldname": "ai_api_key",
+   "fieldtype": "Password",
+   "label": "AI API Key"
   }
  ],
  "grid_page_length": 50,

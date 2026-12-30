@@ -109,3 +109,19 @@
         },
     });
 })();
+
+    frappe.ui.form.on("Mobile ERP Settings", {
+        ai_provider_preset(frm) {
+            const p = frm.doc.ai_provider_preset || "";
+            if (p.startsWith("Ollama")) {
+                frm.set_value("ai_base_url", "http://localhost:11434/v1");
+                if (!frm.doc.ai_model) frm.set_value("ai_model", "llama3.2");
+            } else if (p.startsWith("Google Gemini")) {
+                frm.set_value("ai_base_url", "https://googleapis.com");
+                if (!frm.doc.ai_model) frm.set_value("ai_model", "gemini-2.5-flash");
+            } else if (p === "OpenAI") {
+                frm.set_value("ai_base_url", "https://openai.com");
+                if (!frm.doc.ai_model) frm.set_value("ai_model", "gpt-4o-mini");
+            }
+        },
+    });
