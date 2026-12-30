@@ -84,7 +84,12 @@
 
     <!-- Standard Itemized Form (7 DocTypes) -->
     <div id="me-item-form">
-      <select id="me-party" class="me-in"></select>
+      <div style="position:relative;margin-bottom:9px;">
+        <input type="text" id="me-party-search" class="me-in" style="margin-bottom:0;padding-right:34px;" placeholder="Search Customer by name or ID *" autocomplete="off">
+        <input type="hidden" id="me-party">
+        <button type="button" id="me-party-clear" style="display:none;position:absolute;right:8px;top:7px;width:28px;height:28px;border:none;border-radius:50%;background:#e2e8f0;color:#334155;font-weight:900;cursor:pointer;">&times;</button>
+        <div id="me-party-results" style="display:none;max-height:200px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;margin-top:4px;box-shadow:0 8px 20px rgba(15,23,42,0.12);"></div>
+      </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
         <input type="date" id="me-date" class="me-in">
         <label id="me-stock-wrap" style="display:none;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#334155;padding-left:4px;">
@@ -127,7 +132,12 @@
         <option value="Receive">Receive from Customer</option>
         <option value="Pay">Pay to Supplier</option>
       </select>
-      <select id="pe-party" class="me-in"></select>
+      <div style="position:relative;margin-bottom:9px;">
+        <input type="text" id="pe-party-search" class="me-in" style="margin-bottom:0;padding-right:34px;" placeholder="Search Customer by name or ID *" autocomplete="off">
+        <input type="hidden" id="pe-party">
+        <button type="button" id="pe-party-clear" style="display:none;position:absolute;right:8px;top:7px;width:28px;height:28px;border:none;border-radius:50%;background:#e2e8f0;color:#334155;font-weight:900;cursor:pointer;">&times;</button>
+        <div id="pe-party-results" style="display:none;max-height:200px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;margin-top:4px;box-shadow:0 8px 20px rgba(15,23,42,0.12);"></div>
+      </div>
       <div id="pe-invoices-box" style="display:none;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:9px;font-size:12.5px;"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
         <input type="number" step="0.01" id="pe-amt" class="me-in" placeholder="Amount (R) *">
@@ -250,26 +260,99 @@
             });
     };
 
+    const setPartySearchValue = (prefix, idVal, labelVal) => {
+        const hid = document.getElementById(prefix);
+        const inp = document.getElementById(prefix + "-search");
+        const clr = document.getElementById(prefix + "-clear");
+        const box = document.getElementById(prefix + "-results");
+        if (hid) hid.value = idVal || "";
+        if (inp) inp.value = labelVal || idVal || "";
+        if (clr) clr.style.display = idVal ? "block" : "none";
+        if (box) box.style.display = "none";
+    };
+
+    const bindPartyAutocomplete = (prefix, getPartyTypeFn, onPickedFn) => {
+        const inp = document.getElementById(prefix + "-search");
+        const hid = document.getElementById(prefix);
+        const clr = document.getElementById(prefix + "-clear");
+        const box = document.getElementById(prefix + "-results");
+        if (!inp || inp._bound) return;
+        inp._bound = true;
+        let tmr = null;
+
+        const renderMatches = (rows) => {
+            if (!rows.length) {
+                box.innerHTML = `<div style="padding:10px;color:#64748b;font-size:13px;">No matching records found.</div>`;
+                box.style.display = "block";
+                return;
+            }
+            box.innerHTML = rows.slice(0, 30).map((r) => `
+                <div class="me-pt-opt" data-id="${esc(r.name)}" data-lbl="${esc(r.label)}" style="padding:10px 12px;border-bottom:1px solid #f1f5f9;cursor:pointer;">
+                    <div style="font-weight:800;font-size:13.5px;color:#0f172a;">${esc(r.label)}</div>
+                    ${r.label !== r.name ? `<div style="font-size:11.5px;color:#64748b;">ID: ${esc(r.name)}</div>` : ""}
+                </div>
+            `).join("");
+            box.style.display = "block";
+            box.querySelectorAll(".me-pt-opt").forEach((el) => {
+                el.onclick = () => {
+                    const pid = el.getAttribute("data-id");
+                    const plbl = el.getAttribute("data-lbl");
+                    setPartySearchValue(prefix, pid, plbl);
+                    if (onPickedFn) onPickedFn(pid);
+                };
+            });
+        };
+
+        const runSearch = (qStr) => {
+            const pType = getPartyTypeFn();
+            const q = (qStr || "").trim().toLowerCase();
+            const rawList = pType === "Supplier" ? (DATA.suppliers || []) : (DATA.customers || []);
+            const local = rawList
+                .map((x) => ({ name: x.name, label: x.supplier_name || x.customer_name || x.name }))
+                .filter((x) => !q || x.name.toLowerCase().includes(q) || x.label.toLowerCase().includes(q));
+            renderMatches(local);
+            if (q.length >= 2) {
+                clearTimeout(tmr);
+                tmr = setTimeout(() => {
+                    fetch(`/api/method/a1its_mobile_erp.www.erp_mobile.search_mobile_parties?party_type=${encodeURIComponent(pType)}&query=${encodeURIComponent(qStr.trim())}`)
+                        .then((r) => r.json())
+                        .then((d) => { if (d.message) renderMatches(d.message); })
+                        .catch(() => {});
+                }, 220);
+            }
+        };
+
+        inp.onfocus = () => runSearch(inp.value);
+        inp.oninput = () => {
+            hid.value = "";
+            clr.style.display = inp.value ? "block" : "none";
+            runSearch(inp.value);
+        };
+        clr.onclick = () => {
+            setPartySearchValue(prefix, "", "");
+            if (onPickedFn) onPickedFn("");
+            inp.focus();
+        };
+    };
+
     const syncPartyDropdowns = () => {
         const isBuy = BUYING_DTS.has(curDt);
-        const partySel = document.getElementById("me-party");
-        if (partySel) {
-            const list = isBuy ? DATA.suppliers : DATA.customers;
-            const lbl = isBuy ? "Select Supplier *" : "Select Customer *";
-            partySel.innerHTML = `<option value="">${lbl}</option>` + list.map((p) => `<option value="${esc(p.name)}">${esc(p.supplier_name || p.customer_name || p.name)}</option>`).join("");
+        const meInp = document.getElementById("me-party-search");
+        if (meInp) meInp.placeholder = isBuy ? "Search Supplier by name or ID *" : "Search Customer by name or ID *";
+        bindPartyAutocomplete("me-party", () => (BUYING_DTS.has(curDt) ? "Supplier" : "Customer"), null);
+
+        const peType = document.getElementById("pe-type");
+        const peInp = document.getElementById("pe-party-search");
+        if (peType && peInp) {
+            peInp.placeholder = peType.value === "Pay" ? "Search Supplier by name or ID *" : "Search Customer by name or ID *";
         }
+        bindPartyAutocomplete("pe-party", () => (document.getElementById("pe-type").value === "Pay" ? "Supplier" : "Customer"), () => loadOpenInvoicesForPe());
+
         const spSel = document.getElementById("me-sales-partner");
         if (spSel) {
             const curSp = spSel.value;
             spSel.innerHTML = `<option value="">Sales Partner / Commission (None)</option>` + (DATA.sales_partners || []).map((sp) => `<option value="${esc(sp.name)}" data-rate="${Number(sp.commission_rate || 0)}">${esc(sp.partner_name || sp.name)} (${Number(sp.commission_rate || 0)}%)</option>`).join("");
             if (curSp) spSel.value = curSp;
-        }
-        const peType = document.getElementById("pe-type");
-        const peParty = document.getElementById("pe-party");
-        if (peType && peParty) {
-            const isPay = peType.value === "Pay";
-            const list = isPay ? DATA.suppliers : DATA.customers;
-            peParty.innerHTML = `<option value="">${isPay ? "Select Supplier *" : "Select Customer *"}</option>` + list.map((p) => `<option value="${esc(p.name)}">${esc(p.supplier_name || p.customer_name || p.name)}</option>`).join("");
         }
     };
 
@@ -385,12 +468,12 @@
                         if (dt === "Payment Entry") {
                             if (m.payment_type) document.getElementById("pe-type").value = m.payment_type;
                             syncPartyDropdowns();
-                            if (m.party_id) document.getElementById("pe-party").value = m.party_id;
+                            if (m.party_id) setPartySearchValue("pe-party", m.party_id, m.party || m.party_id);
                             document.getElementById("pe-amt").value = m.total || "";
                             document.getElementById("pe-ref").value = m.reference_no || "";
                             loadOpenInvoicesForPe();
                         } else {
-                            if (m.party_id) document.getElementById("me-party").value = m.party_id;
+                            if (m.party_id) setPartySearchValue("me-party", m.party_id, m.party || m.party_id);
                             if (document.getElementById("me-sales-partner")) document.getElementById("me-sales-partner").value = m.sales_partner || "";
                             if (document.getElementById("me-comm-rate")) document.getElementById("me-comm-rate").value = m.commission_rate > 0 ? m.commission_rate : "";
                             if (m.date) document.getElementById("me-date").value = m.date;
@@ -572,6 +655,8 @@
         document.getElementById("me-form-title").textContent = "New " + curDt;
         document.getElementById("me-save-draft").textContent = "Save Draft";
         document.getElementById("me-save-submit").innerHTML = "&#10003; Save &amp; Submit";
+        setPartySearchValue("me-party", "", "");
+        setPartySearchValue("pe-party", "", "");
     };
 
     const selectDoctype = (dt) => {
@@ -761,7 +846,7 @@
             document.getElementById("me-comm-rate").value = cr > 0 ? cr : "";
         };
         document.getElementById("pe-type").onchange = () => { syncPartyDropdowns(); loadOpenInvoicesForPe(); };
-        document.getElementById("pe-party").onchange = loadOpenInvoicesForPe;
+        document.getElementById("pe-type").onchange = () => { setPartySearchValue("pe-party", "", ""); syncPartyDropdowns(); loadOpenInvoicesForPe(); };
         document.getElementById("me-cancel-edit").onclick = () => { clearEditMode(); LINES = []; renderLines(); };
         document.getElementById("me-save-draft").onclick = () => submitDoc(0);
         document.getElementById("me-save-submit").onclick = () => submitDoc(1);

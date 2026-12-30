@@ -464,3 +464,21 @@ def search_mobile_items(query=""):
         order_by="item_name asc",
         limit_page_length=40,
     )
+
+@frappe.whitelist()
+def search_mobile_parties(party_type="Customer", query=""):
+    _assert_erp_user()
+    if party_type not in ("Customer", "Supplier"):
+        party_type = "Customer"
+    q = (query or "").strip()
+    name_fld = "customer_name" if party_type == "Customer" else "supplier_name"
+    or_filters = [["name", "like", f"%{q}%"], [name_fld, "like", f"%{q}%"]] if q else None
+    rows = frappe.get_all(
+        party_type,
+        filters={"disabled": 0},
+        or_filters=or_filters,
+        fields=["name", name_fld],
+        order_by=f"{name_fld} asc",
+        limit_page_length=40,
+    )
+    return [{"name": r.name, "label": r.get(name_fld) or r.name} for r in rows]
