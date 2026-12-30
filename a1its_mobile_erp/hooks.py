@@ -281,7 +281,7 @@ app_license = "mit"
 
 
 app_include_css = "/assets/a1its_mobile_erp/css/mobile_erp.css"
-app_include_js = "/assets/a1its_mobile_erp/js/mobile_erp.js"
+app_include_js = "/assets/a1its_mobile_erp/js/mobile_erp.js?v=3"
 
 website_route_rules = [
     {"from_route": "/erp-mobile", "to_route": "erp_mobile"},
