@@ -287,6 +287,11 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
             "items": [{"item_code": r["item_code"], "qty": flt(r["qty"]), "rate": flt(r["rate"]), "warehouse": wh} for r in rows],
         })
 
+    if doctype in ("Quotation", "Sales Order", "Sales Invoice") and data.get("sales_partner"):
+        doc_dict["sales_partner"] = data.get("sales_partner")
+        if data.get("commission_rate") not in (None, ""):
+            doc_dict["commission_rate"] = flt(data.get("commission_rate"))
+
     edit_name = (data.get("doc_name") or "").strip()
     if edit_name and frappe.db.exists(doctype, edit_name):
         doc = frappe.get_doc(doctype, edit_name)
