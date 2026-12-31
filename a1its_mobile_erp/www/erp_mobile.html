@@ -84,6 +84,15 @@
 
     <!-- Standard Itemized Form (7 DocTypes) -->
     <div id="me-item-form">
+        <div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:12px;padding:10px;margin-bottom:10px;">
+        <label style="display:block;font-size:11.5px;font-weight:800;color:#0369a1;margin-bottom:4px;">&#10024; Paste Order / AI Prompt (WhatsApp or Note)</label>
+        <textarea id="me-ai-prompt" class="me-in" rows="2" style="height:auto;padding:8px 10px;margin-bottom:6px;resize:vertical;font-size:13.5px;" placeholder='e.g. "50 bags of cement and 20 steel rod for ABC Hardware"'></textarea>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" id="me-ai-parse-btn" class="me-btn" style="height:38px;font-size:13px;background:#0369a1;flex:0 0 auto;width:auto;padding:0 16px;">Parse &amp; Fill</button>
+          <span id="me-ai-status" style="font-size:12px;color:#475569;"></span>
+        </div>
+      </div>
+
       <div style="position:relative;margin-bottom:9px;">
         <input type="text" id="me-party-search" class="me-in" style="margin-bottom:0;padding-right:34px;" placeholder="Search Customer by name or ID *" autocomplete="off">
         <input type="hidden" id="me-party">
@@ -238,13 +247,72 @@
         let sub = 0;
         LINES.forEach((r) => { sub += r.qty * r.rate; });
         el.innerHTML = LINES.length
-            ? LINES.map((r, i) => `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #f1f5f9;"><span>${esc(r.item_name)} &times; <b>${r.qty}</b></span><span>R ${(r.qty * r.rate).toFixed(2)} <a href="#" data-i="${i}" class="me-rm" style="color:#dc2626;margin-left:6px;">&times;</a></span></div>`).join("") +
+            ? LINES.map((r, i) => {
+                const stockBadge = (r.actual_qty !== null && r.actual_qty !== undefined && r.qty > r.actual_qty)
+                    ? ` <span class="me-badge" style="background:#fef3c7;color:#92400e;font-size:10px;">Low stock: ${r.actual_qty}</span>`
+                    : "";
+                return `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #f1f5f9;"><span>${esc(r.item_name)} &times; <b>${r.qty}</b>${stockBadge}</span><span>R ${(r.qty * r.rate).toFixed(2)} <a href="#" data-i="${i}" class="me-rm" style="color:#dc2626;margin-left:6px;">&times;</a></span></div>`;
+            }).join("") +
               `<div style="text-align:right;font-weight:900;margin-top:6px;color:#0369a1;">Subtotal (excl. VAT): R ${sub.toFixed(2)}</div>`
             : `<span style="color:#94a3b8;">No items added yet. Pick an item above and tap + Add.</span>`;
         el.querySelectorAll(".me-rm").forEach((a) => {
             a.onclick = (e) => { e.preventDefault(); LINES.splice(parseInt(a.dataset.i, 10), 1); renderLines(); };
         });
     };
+
+    const aiParseBtn = document.getElementById("me-ai-parse-btn");
+    if (aiParseBtn) {
+        aiParseBtn.onclick = () => {
+            const promptEl = document.getElementById("me-ai-prompt");
+            const statusEl = document.getElementById("me-ai-status");
+            const prompt = ((promptEl && promptEl.value) || "").trim();
+            if (!prompt) {
+                statusEl.textContent = "Paste an order message first.";
+                return;
+            }
+            aiParseBtn.disabled = true;
+            statusEl.textContent = "Parsing order...";
+            fetch("/api/method/a1its_mobile_erp.www.erp_mobile.parse_mobile_order_prompt", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "",
+                },
+                body: JSON.stringify({ prompt, doctype: curDt }),
+            })
+                .then((r) => r.json())
+                .then((d) => {
+                    const res = d.message || {};
+                    if (!res.ok) {
+                        statusEl.textContent = "Could not parse order. Check format and try again.";
+                        return;
+                    }
+                    if (res.party && res.party.name) {
+                        setPartySearchValue("me-party", res.party.name, res.party.label || res.party.name);
+                    }
+                    (res.items || []).forEach((it) => {
+                        LINES.push({
+                            item_code: it.item_code,
+                            item_name: it.item_name || it.item_code,
+                            qty: Number(it.qty || 1),
+                            rate: Number(it.rate || 0),
+                            actual_qty: it.actual_qty,
+                        });
+                    });
+                    renderLines();
+                    const engineLbl = res.engine === "ai" ? "AI" : "Smart Fallback";
+                    const miss = (res.unmatched_items || []).length;
+                    statusEl.textContent = `Filled ${(res.items || []).length} item(s) via ${engineLbl}` + (miss ? ` (${miss} unmatched)` : ".");
+                })
+                .catch(() => {
+                    statusEl.textContent = "Request failed. Please try again.";
+                })
+                .finally(() => {
+                    aiParseBtn.disabled = false;
+                });
+        };
+    }
+
 
     const loadOpenInvoicesForPe = () => {
         const box = document.getElementById("pe-invoices-box");
