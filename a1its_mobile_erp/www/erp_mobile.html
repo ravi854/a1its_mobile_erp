@@ -810,7 +810,14 @@
                     syncPartyDropdowns();
 
                     renderRecent();
+                } else {
+                    const box = document.getElementById("me-recent");
+                    if (box) box.innerHTML = `<div style="color:#dc2626;font-size:13px;">Could not load recent records. Please refresh.</div>`;
                 }
+            })
+            .catch(() => {
+                const box = document.getElementById("me-recent");
+                if (box) box.innerHTML = `<div style="color:#dc2626;font-size:13px;">Network or server error loading records.</div>`;
             });
     };
 
@@ -976,7 +983,7 @@
     }
 })();
 
-    // 1-Tap Web Speech API Voice Dictation -> Auto Parse & Fill
+    // Android & iOS Web Speech Dictation -> Auto Parse & Fill
     (function () {
         const vBtn = document.getElementById("me-voice-btn");
         const pBox = document.getElementById("me-ai-prompt");
@@ -989,8 +996,9 @@
         }
         let rec = null;
         let listening = false;
+        let gotSpeech = false;
 
-        const resetMicUi = () => {
+        const resetMic = () => {
             listening = false;
             vBtn.innerHTML = "&#127908; Speak";
             vBtn.style.background = "#fff";
@@ -1001,13 +1009,14 @@
         vBtn.onclick = () => {
             if (listening && rec) {
                 try { rec.stop(); } catch (e) {}
-                resetMicUi();
+                resetMic();
                 return;
             }
             rec = new SpeechRec();
-            rec.lang = "en-ZA";
-            rec.interimResults = true;
+            rec.interimResults = false;
+            rec.continuous = false;
             rec.maxAlternatives = 1;
+            gotSpeech = false;
             const prefix = (pBox.value || "").trim();
 
             rec.onstart = () => {
@@ -1023,20 +1032,23 @@
                 for (let i = 0; i < ev.results.length; i++) {
                     transcript += ev.results[i][0].transcript;
                 }
-                pBox.value = prefix ? (prefix + "\n" + transcript.trim()) : transcript.trim();
+                transcript = transcript.trim();
+                if (transcript) {
+                    gotSpeech = true;
+                    pBox.value = prefix ? (prefix + "\n" + transcript) : transcript;
+                }
             };
 
             rec.onerror = (ev) => {
-                resetMicUi();
+                resetMic();
                 if (ev && ev.error === "not-allowed") {
-                    alert("Microphone permission denied. Please allow mic access in your browser settings.");
+                    alert("Microphone blocked. Please allow microphone access for this site.");
                 }
             };
 
             rec.onend = () => {
-                const wasListening = listening;
-                resetMicUi();
-                if (wasListening && (pBox.value || "").trim() && pBtn) {
+                resetMic();
+                if (gotSpeech && (pBox.value || "").trim() && pBtn) {
                     pBtn.click();
                 }
             };
@@ -1044,7 +1056,7 @@
             try {
                 rec.start();
             } catch (e) {
-                resetMicUi();
+                resetMic();
             }
         };
     })();
