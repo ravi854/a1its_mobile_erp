@@ -1,0 +1,18 @@
+{
+ "app": "a1its_mobile_erp",
+ "creation": "2026-12-31 14:30:00.000000",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon_type": "App",
+ "idx": 0,
+ "label": "Mobile ERP",
+ "link": "/erp-mobile",
+ "link_type": "External",
+ "logo_url": "/assets/a1its_mobile_erp/images/mobile_erp_192.png",
+ "modified": "2026-12-31 14:30:00.000000",
+ "modified_by": "Administrator",
+ "name": "Mobile ERP",
+ "owner": "Administrator",
+ "standard": 1
+}
