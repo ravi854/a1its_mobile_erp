@@ -509,7 +509,9 @@ def search_mobile_parties(party_type="Customer", query=""):
         order_by=f"{name_fld} asc",
         limit_page_length=40,
     )
-    return [{"name": r.name, "label": r.get(name_fld) or r.name} for r @frappe.whitelist()
+    return [{"name": r.name, "label": r.get(name_fld) or r.name} for r in rows]
+
+@frappe.whitelist()
 def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard", cc_email="", custom_subject=""):
     _assert_erp_user()
     if doctype not in SUPPORTED_DOCTYPES:
