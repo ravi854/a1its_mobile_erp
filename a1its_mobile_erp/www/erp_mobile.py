@@ -785,6 +785,7 @@ def _extract_inline_price(text_seg):
             return None
     return None
 
+@frappe.whitelist()
 def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
     """Parse a pasted WhatsApp/text order into matched Party, Items, and optional Bin stock."""
     _assert_erp_user()
@@ -833,20 +834,33 @@ def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
     matched_items = []
     unmatched_items = []
 
+    prompt_price = _extract_inline_price(raw_prompt)
     for row in (parsed.get("items") or []):
         raw_item_name = (row.get("name") or "").strip()
         qty = flt(row.get("qty") or 1)
         if not raw_item_name or qty <= 0:
             continue
-        hit = _fuzzy_match_item(raw_item_name, items)
+        inline_rate = _extract_inline_price(raw_item_name)
+        clean_item_name = re.sub(
+            r'\s*(?:@|at\b|price\b|each\b|r\s*(?=\d)|zar\s*(?=\d))\s*r?\s*\d+(?:[.,]\d{1,2})?.*$',
+            '',
+            raw_item_name,
+            flags=re.IGNORECASE,
+        ).strip() or raw_item_name
+        hit = _fuzzy_match_item(clean_item_name, items)
         if hit:
             code = hit.get("name")
             actual_qty = _get_item_actual_qty(code)
+            chosen_rate = (
+                inline_rate
+                if inline_rate is not None
+                else (flt(row.get("rate")) if flt(row.get("rate")) > 0 else (prompt_price if prompt_price is not None and len(parsed.get("items") or []) == 1 else flt(hit.get("standard_rate") or 0)))
+            )
             matched_items.append({
                 "item_code": code,
                 "item_name": hit.get("item_name") or code,
                 "qty": qty,
-                "rate": flt(hit.get("standard_rate") or 0),
+                "rate": flt(chosen_rate),
                 "stock_uom": hit.get("stock_uom") or "",
                 "actual_qty": actual_qty,
                 "low_stock": actual_qty is not None and qty > actual_qty,
