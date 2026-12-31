@@ -51,6 +51,11 @@ _install_mock_frappe()
 from a1its_mobile_erp.www import erp_mobile
 
 
+
+from unittest.mock import MagicMock as _CI_MagicMock
+if "frappe" in sys.modules and not hasattr(sys.modules["frappe"], "cache"):
+    sys.modules["frappe"].cache = _CI_MagicMock()
+
 class TestAIOrderParser(unittest.TestCase):
     def test_fallback_parse_whatsapp_message(self):
         res = erp_mobile._fallback_parse_prompt(
