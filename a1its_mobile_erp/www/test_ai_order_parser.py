@@ -1,3 +1,6 @@
+import sys as _ci_sys
+_ORIG_FRAPPE = _ci_sys.modules.get("frappe")
+_ORIG_FRAPPE_UTILS = _ci_sys.modules.get("frappe.utils")
 import json
 import sys
 import types
@@ -57,6 +60,14 @@ if "frappe" in sys.modules and not hasattr(sys.modules["frappe"], "cache"):
     sys.modules["frappe"].cache = _CI_MagicMock()
 
 class TestAIOrderParser(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        if _ORIG_FRAPPE is not None:
+            _ci_sys.modules["frappe"] = _ORIG_FRAPPE
+        if _ORIG_FRAPPE_UTILS is not None:
+            _ci_sys.modules["frappe.utils"] = _ORIG_FRAPPE_UTILS
+        super().tearDownClass()
+
     def test_fallback_parse_whatsapp_message(self):
         res = erp_mobile._fallback_parse_prompt(
             "50 bags of ultratech cement and 20 pieces of 12mm steel rod for ABC Hardware"
