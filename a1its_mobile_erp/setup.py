@@ -25,3 +25,6 @@ def ensure_desktop_icon():
             frappe.delete_doc("Desktop Layout", dl, ignore_permissions=True, force=1)
 
     frappe.db.commit()
+
+def has_app_permission():
+    return frappe.session.user and frappe.session.user != "Guest"
