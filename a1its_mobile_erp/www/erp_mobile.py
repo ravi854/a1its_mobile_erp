@@ -662,54 +662,51 @@ def _call_openai_compatible_llm(prompt, doctype, ai_cfg):
     return parsed
 
 
-def _fallback_parse_prompt(prompt):
-    """Zero-config regex parser for basic WhatsApp pastes like '50 x Cement' or '20 bags of Steel Rod'."""
-    text = (prompt or "").strip()
-    party = ""
+def _fallback_parse_prompt(raw_prompt: str) -> dict:
+    text = str(raw_prompt or "").strip()
+    if not text:
+        return {"party": "", "items": []}
 
-    # Capture trailing "for <Party>" or "from <Party>"
-    party_match = re.search(
-        r"\b(?:for|from|to)\s+([A-Za-z0-9 &.,'-]{2,60})\s*$",
+    word_nums = {
+        "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+        "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
+        "eleven": "11", "twelve": "12", "fifteen": "15", "twenty": "20",
+        "thirty": "30", "forty": "40", "fifty": "50", "hundred": "100",
+    }
+    norm = re.sub(
+        r"\b(" + "|".join(word_nums.keys()) + r")\b",
+        lambda mm: word_nums[mm.group(1).lower()],
         text,
         flags=re.IGNORECASE,
     )
-    if party_match:
-        party = party_match.group(1).strip(" .,")
-        text = text[: party_match.start()].strip()
 
-    # Split into item chunks on commas, newlines, semicolons, or " and "
-    chunks = re.split(r"[,;\n]+|\s+\band\b\s+", text, flags=re.IGNORECASE)
+    party = ""
+    pm = re.search(r"\b(?:for|to)\s+([A-Za-z0-9 &._'-]+?)(?=\s*(?:@|at\b|price\b|r\s*\d|zar\s*\d|,|\n|$))", norm, flags=re.IGNORECASE)
+    if pm:
+        cand = pm.group(1).strip()
+        if not re.match(r"^\d", cand):
+            party = cand
+            norm = norm[:pm.start()] + " " + norm[pm.end():]
+
+    norm = re.sub(r"^(?:please\s+)?(?:create|make|add|send|new)?\s*(?:a\s+|an\s+)?(?:quotation|quote|sales\s+order|order|sales\s+invoice|invoice|delivery\s+note|po|purchase\s+order|rfq)\b[:\s-]*", "", norm, flags=re.IGNORECASE).strip()
+
     items = []
-    unit_words = (
-        r"(?:x|pcs|pc|pieces|piece|bags|bag|nos|no|units|unit|kg|kgs|boxes|box|"
-        r"cartons|carton|ltr|ltrs|liters|meters|meter|m|rolls|roll|sets|set)"
-    )
-    pattern = re.compile(
-        rf"^\s*(\d+(?:\.\d+)?)\s*(?:{unit_words}\b)?\s*(?:of\b)?\s*(.+?)\s*$",
-        flags=re.IGNORECASE,
-    )
-    rev_pattern = re.compile(
-        r"^\s*(.+?)\s*[-:x×]\s*(\d+(?:\.\d+)?)\s*$",
-        flags=re.IGNORECASE,
-    )
-
-    for chunk in chunks:
-        c = chunk.strip()
-        if not c:
+    for seg in re.split(r"(?:\n|,|\band\b|&)+", norm, flags=re.IGNORECASE):
+        seg = seg.strip(" .-:")
+        if not seg:
             continue
-        m = pattern.match(c)
-        if m:
-            qty_val = flt(m.group(1))
-            name_val = m.group(2).strip(" -x×")
-            if qty_val > 0 and name_val:
-                items.append({"name": name_val, "qty": qty_val})
-                continue
-        rm = rev_pattern.match(c)
-        if rm:
-            name_val = rm.group(1).strip(" -x×")
-            qty_val = flt(rm.group(2))
-            if qty_val > 0 and name_val:
-                items.append({"name": name_val, "qty": qty_val})
+        seg_price = _extract_inline_price(seg)
+        seg_clean = re.sub(
+            r"\s*(?:@|at\b|price\b|each\b|r\s*(?=\d)|zar\s*(?=\d))\s*r?\s*\d+(?:[.,]\d{1,2})?.*$",
+            "",
+            seg,
+            flags=re.IGNORECASE,
+        ).strip()
+        qm = re.match(r"^(\d+(?:\.\d+)?)\s*(?:x|\*|bags?\s+of|boxes?\s+of|units?\s+of|pcs?\s+of|pieces?\s+of)?\s+(.+)$", seg_clean, flags=re.IGNORECASE)
+        if qm:
+            items.append({"name": qm.group(2).strip(), "qty": float(qm.group(1)), "rate": seg_price or 0})
+        elif len(seg_clean) >= 2:
+            items.append({"name": seg_clean, "qty": 1.0, "rate": seg_price or 0})
 
     return {"party": party, "items": items}
 
