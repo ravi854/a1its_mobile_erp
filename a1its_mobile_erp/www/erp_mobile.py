@@ -668,7 +668,7 @@ def _fallback_parse_prompt(raw_prompt: str) -> dict:
     )
 
     party = ""
-    pm = re.search(r"\b(?:for|to)\s+([A-Za-z0-9 &._'-]+?)(?=\s*(?:@|at\b|price\b|r\s*\d|zar\s*\d|,|\n|$))", norm, flags=re.IGNORECASE)
+    pm = re.search(r"\b(?:for|to|from)\s+([A-Za-z0-9 &._'-]+?)(?=\s*(?:@|at\b|price\b|r\s*\d|zar\s*\d|,|\n|$))", norm, flags=re.IGNORECASE)
     if pm:
         cand = pm.group(1).strip()
         if not re.match(r"^\d", cand):
