@@ -288,3 +288,6 @@ website_route_rules = [
 ]
 
 fixtures = [{"dt": "Client Script", "filters": [["module", "=", "A1its Mobile Erp"]]}]
+
+after_install = "a1its_mobile_erp.setup.ensure_desktop_icon"
+after_migrate = "a1its_mobile_erp.setup.ensure_desktop_icon"
