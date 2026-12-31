@@ -11,15 +11,7 @@ app_license = "mit"
 # required_apps = []
 
 # Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-    {
-        "name": "a1its_mobile_erp",
-        "logo": "/assets/a1its_mobile_erp/images/mobile_erp_192.png",
-        "title": "Mobile ERP",
-        "route": "/erp-mobile",
-        "has_permission": "a1its_mobile_erp.setup.has_app_permission",
-    }
-]
+
 
 # The dock, the rail down the left of the desk, is a document rather than a hook. Author it in
 # Manage Dock on a developer-mode site and press Export to App, and it is written to
@@ -291,3 +283,13 @@ fixtures = [{"dt": "Client Script", "filters": [["module", "=", "A1its Mobile Er
 
 after_install = "a1its_mobile_erp.setup.ensure_desktop_icon"
 after_migrate = "a1its_mobile_erp.setup.ensure_desktop_icon"
+
+add_to_apps_screen = [
+    {
+        "name": "a1its_mobile_erp",
+        "logo": "/assets/a1its_mobile_erp/images/mobile_erp_192.png",
+        "title": "Mobile ERP",
+        "route": "/erp-mobile",
+        "has_permission": "a1its_mobile_erp.setup.has_app_permission",
+    }
+]
