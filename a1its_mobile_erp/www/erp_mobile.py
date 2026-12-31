@@ -148,6 +148,18 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
     if "Standard" not in print_formats:
         print_formats.insert(0, "Standard")
 
+    # Extract explicit inline price overrides like "@ 100.00", "R 100", or "at 100" from the prompt
+    raw_prompt_str = str(prompt or "")
+    for it_row in (parsed_items if "parsed_items" in locals() else (result.get("items") if "result" in locals() and isinstance(result, dict) else [])):
+        if isinstance(it_row, dict):
+            explicit_p = flt(it_row.get("explicit_rate") or it_row.get("custom_rate") or 0)
+            if explicit_p > 0:
+                it_row["rate"] = explicit_p
+            elif not flt(it_row.get("rate")):
+                p_from_txt = _extract_inline_price(raw_prompt_str)
+                if p_from_txt is not None and p_from_txt > 0:
+                    it_row["rate"] = p_from_txt
+
     return {
         "company": company,
         "customers": customers,
@@ -761,6 +773,18 @@ def _get_item_actual_qty(item_code):
 
 
 @frappe.whitelist()
+
+def _extract_inline_price(text_seg):
+    if not text_seg:
+        return None
+    m = re.search(r'(?:@|at\b|price\b|each\b|r\s*(?=\d)|zar\s*(?=\d))\s*r?\s*(\d+(?:[.,]\d{1,2})?)', str(text_seg), flags=re.IGNORECASE)
+    if m:
+        try:
+            return float(m.group(1).replace(",", "."))
+        except Exception:
+            return None
+    return None
+
 def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
     """Parse a pasted WhatsApp/text order into matched Party, Items, and optional Bin stock."""
     _assert_erp_user()
