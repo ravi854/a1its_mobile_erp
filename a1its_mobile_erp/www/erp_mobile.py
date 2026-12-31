@@ -1,3 +1,4 @@
+import re
 import json
 import difflib
 import re
@@ -407,7 +408,6 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     frappe.db.commit()
     return {"ok": 1, "name": target_doc.name, "doctype": target_doctype}
 
-
 @frappe.whitelist()
 def get_mobile_erp_doc_detail(doctype, name):
     _assert_erp_user()
@@ -465,6 +465,7 @@ def get_mobile_erp_doc_detail(doctype, name):
         "party_id": party_id,
         "party_phone": party_phone,
         "party_email": party_email,
+        "default_cc": _get_default_cc(party_id, party_email),
         "sales_partner": getattr(doc, "sales_partner", "") or "",
         "commission_rate": flt(getattr(doc, "commission_rate", 0)),
         "total_commission": flt(getattr(doc, "total_commission", 0)),
@@ -528,13 +529,16 @@ def search_mobile_parties(party_type="Customer", query=""):
 
 
 @frappe.whitelist()
-def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"):
+def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard", cc_email="", custom_subject=""):
     _assert_erp_user()
     if doctype not in SUPPORTED_DOCTYPES:
         frappe.throw("Unsupported DocType.")
-    to_email = (recipient_email or "").strip()
-    if not to_email or "@" not in to_email:
-        frappe.throw("Enter a valid recipient email address.")
+
+    to_list = [e.strip() for e in re.split(r"[,;]+", str(recipient_email or "")) if "@" in e.strip()]
+    if not to_list:
+        frappe.throw("Enter at least one valid recipient email address.")
+
+    cc_list = [e.strip() for e in re.split(r"[,;]+", str(cc_email or "")) if "@" in e.strip()]
 
     doc = frappe.get_doc(doctype, name)
     party = (
@@ -546,10 +550,12 @@ def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"
     total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
     pf = print_format or "Standard"
     pdf_att = frappe.attach_print(doctype, name, file_name=name, print_format=pf)
+    subj = (custom_subject or "").strip() or f"{doctype} {name} from {doc.company}"
 
     frappe.sendmail(
-        recipients=[to_email],
-        subject=f"{doctype} {name} from {doc.company}",
+        recipients=to_list,
+        cc=cc_list or None,
+        subject=subj,
         message=f"<p>Dear {frappe.utils.escape_html(party)},</p><p>Please find attached your <b>{frappe.utils.escape_html(doctype)} ({frappe.utils.escape_html(name)})</b> for <b>R {total:,.2f}</b>.</p><p>Kind regards,<br>{frappe.utils.escape_html(doc.company)}</p>",
         attachments=[pdf_att],
         reference_doctype=doctype,
@@ -557,7 +563,7 @@ def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"
         now=True,
     )
     frappe.clear_messages()
-    return {"ok": 1, "sent_to": to_email}
+    return {"ok": 1, "sent_to": ", ".join(to_list), "cc": ", ".join(cc_list)}
 
 
 def _get_ai_settings():
