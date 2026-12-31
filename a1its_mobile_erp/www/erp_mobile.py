@@ -1,4 +1,7 @@
 import json
+import difflib
+import re
+import requests
 import frappe
 from frappe.utils import today, add_days, flt, cint
 
@@ -28,6 +31,24 @@ TAB_FIELD_MAP = [
     ("Payment Entry", "enable_payment_entry"),
 ]
 
+BUYING_DOCTYPES = {
+    "Request for Quotation",
+    "Purchase Order",
+    "Purchase Receipt",
+    "Purchase Invoice",
+}
+
+ITEMIZED_DOCTYPES = {
+    "Quotation",
+    "Sales Order",
+    "Sales Invoice",
+    "Request for Quotation",
+    "Purchase Order",
+    "Purchase Receipt",
+    "Purchase Invoice",
+}
+
+
 def _get_allowed_tabs_for_user(user):
     if not user or user == "Guest":
         return []
@@ -50,11 +71,13 @@ def _get_allowed_tabs_for_user(user):
             allowed.append(dt)
     return allowed or ["Quotation"]
 
+
 def _assert_erp_user():
     user = frappe.session.user
     if not user or user == "Guest":
         frappe.throw("Please sign in to access Mobile ERP.", frappe.PermissionError)
     return user
+
 
 def get_context(context):
     context.no_cache = 1
@@ -64,6 +87,7 @@ def get_context(context):
     req_dt = (frappe.form_dict.get("doctype") or "").strip()
     context.allowed_tabs = allowed
     context.default_dt = req_dt if req_dt in allowed else (allowed[0] if allowed else "Quotation")
+
 
 @frappe.whitelist()
 def get_mobile_erp_bootstrap(doctype="Quotation"):
@@ -135,6 +159,7 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
         "allowed_tabs": _get_allowed_tabs_for_user(frappe.session.user),
     }
 
+
 @frappe.whitelist()
 def get_open_party_invoices(payment_type="Receive", party=""):
     _assert_erp_user()
@@ -156,6 +181,7 @@ def get_open_party_invoices(payment_type="Receive", party=""):
         order_by="due_date asc, posting_date asc",
         limit_page_length=30,
     )
+
 
 @frappe.whitelist()
 def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
@@ -360,6 +386,7 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
     frappe.clear_messages()
     return {"ok": 1, "name": doc.name, "total": flt(getattr(doc, "grand_total", 0))}
 
+
 @frappe.whitelist()
 def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     _assert_erp_user()
@@ -379,6 +406,7 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     target_doc.insert()
     frappe.db.commit()
     return {"ok": 1, "name": target_doc.name, "doctype": target_doctype}
+
 
 @frappe.whitelist()
 def get_mobile_erp_doc_detail(doctype, name):
@@ -451,6 +479,7 @@ def get_mobile_erp_doc_detail(doctype, name):
         "reference_no": getattr(doc, "reference_no", ""),
     }
 
+
 @frappe.whitelist()
 def submit_mobile_erp_doc(doctype, name):
     _assert_erp_user()
@@ -461,6 +490,7 @@ def submit_mobile_erp_doc(doctype, name):
         doc.submit()
         frappe.db.commit()
     return {"ok": 1, "name": doc.name}
+
 
 @frappe.whitelist()
 def search_mobile_items(query=""):
@@ -476,6 +506,7 @@ def search_mobile_items(query=""):
         order_by="item_name asc",
         limit_page_length=40,
     )
+
 
 @frappe.whitelist()
 def search_mobile_parties(party_type="Customer", query=""):
@@ -494,6 +525,7 @@ def search_mobile_parties(party_type="Customer", query=""):
         limit_page_length=40,
     )
     return [{"name": r.name, "label": r.get(name_fld) or r.name} for r in rows]
+
 
 @frappe.whitelist()
 def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"):
@@ -526,3 +558,278 @@ def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"
     )
     frappe.clear_messages()
     return {"ok": 1, "sent_to": to_email}
+
+
+def _get_ai_settings():
+    """Safely read provider-agnostic OpenAI-compatible AI settings."""
+    if not frappe.db.exists("DocType", "Mobile ERP Settings"):
+        return {}
+    try:
+        cfg = frappe.get_single("Mobile ERP Settings")
+        if cint(getattr(cfg, "enable_ai_assistant", 0)) != 1:
+            return {}
+        base_url = (getattr(cfg, "ai_base_url", None) or "").strip().rstrip("/")
+        model = (getattr(cfg, "ai_model", None) or "").strip()
+        api_key = ""
+        try:
+            api_key = (cfg.get_password("ai_api_key") or "").strip()
+        except Exception:
+            api_key = ""
+        if not base_url or not model:
+            return {}
+        return {
+            "base_url": base_url,
+            "model": model,
+            "api_key": api_key,
+        }
+    except Exception:
+        return {}
+
+
+def _extract_json_object(text):
+    """Extract the first JSON object from an LLM response (handles markdown fences)."""
+    cleaned = (text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
+        if match:
+            try:
+                return json.loads(match.group(0))
+            except Exception:
+                return None
+    return None
+
+
+def _call_openai_compatible_llm(prompt, doctype, ai_cfg):
+    """Call any OpenAI-compatible /chat/completions endpoint via requests.post."""
+    base_url = ai_cfg["base_url"]
+    if base_url.endswith("/chat/completions"):
+        url = base_url
+    elif base_url.endswith("/v1"):
+        url = f"{base_url}/chat/completions"
+    else:
+        url = f"{base_url}/v1/chat/completions"
+
+    system_prompt = (
+        f"You extract structured ERP order data from messy WhatsApp/text notes for a {doctype}.\n"
+        "Return ONLY valid JSON with this exact schema:\n"
+        '{"party": "<company/person name or empty string>", '
+        '"items": [{"name": "<item description>", "qty": <number>}]}'
+    )
+    headers = {"Content-Type": "application/json"}
+    if ai_cfg.get("api_key"):
+        headers["Authorization"] = f"Bearer {ai_cfg['api_key']}"
+
+    payload = {
+        "model": ai_cfg["model"],
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    resp = requests.post(url, headers=headers, json=payload, timeout=20)
+    resp.raise_for_status()
+    data = resp.json()
+    content = (
+        ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    )
+    parsed = _extract_json_object(content)
+    if not isinstance(parsed, dict):
+        return None
+    return parsed
+
+
+def _fallback_parse_prompt(prompt):
+    """Zero-config regex parser for basic WhatsApp pastes like '50 x Cement' or '20 bags of Steel Rod'."""
+    text = (prompt or "").strip()
+    party = ""
+
+    # Capture trailing "for <Party>" or "from <Party>"
+    party_match = re.search(
+        r"\b(?:for|from|to)\s+([A-Za-z0-9 &.,'-]{2,60})\s*$",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if party_match:
+        party = party_match.group(1).strip(" .,")
+        text = text[: party_match.start()].strip()
+
+    # Split into item chunks on commas, newlines, semicolons, or " and "
+    chunks = re.split(r"[,;\n]+|\s+\band\b\s+", text, flags=re.IGNORECASE)
+    items = []
+    unit_words = (
+        r"(?:x|pcs|pc|pieces|piece|bags|bag|nos|no|units|unit|kg|kgs|boxes|box|"
+        r"cartons|carton|ltr|ltrs|liters|meters|meter|m|rolls|roll|sets|set)"
+    )
+    pattern = re.compile(
+        rf"^\s*(\d+(?:\.\d+)?)\s*(?:{unit_words}\b)?\s*(?:of\b)?\s*(.+?)\s*$",
+        flags=re.IGNORECASE,
+    )
+    rev_pattern = re.compile(
+        r"^\s*(.+?)\s*[-:x×]\s*(\d+(?:\.\d+)?)\s*$",
+        flags=re.IGNORECASE,
+    )
+
+    for chunk in chunks:
+        c = chunk.strip()
+        if not c:
+            continue
+        m = pattern.match(c)
+        if m:
+            qty_val = flt(m.group(1))
+            name_val = m.group(2).strip(" -x×")
+            if qty_val > 0 and name_val:
+                items.append({"name": name_val, "qty": qty_val})
+                continue
+        rm = rev_pattern.match(c)
+        if rm:
+            name_val = rm.group(1).strip(" -x×")
+            qty_val = flt(rm.group(2))
+            if qty_val > 0 and name_val:
+                items.append({"name": name_val, "qty": qty_val})
+
+    return {"party": party, "items": items}
+
+
+def _fuzzy_match_party(raw_name, party_type, parties, cutoff=0.45):
+    if not raw_name or not parties:
+        return None
+    name_fld = "customer_name" if party_type == "Customer" else "supplier_name"
+    q = raw_name.strip().lower()
+
+    # Exact / substring pass first
+    for p in parties:
+        pid = p.get("name") or ""
+        plabel = p.get(name_fld) or pid
+        if q == pid.lower() or q == plabel.lower() or q in plabel.lower():
+            return {"name": pid, "label": plabel}
+
+    # difflib fuzzy pass
+    labels = {((p.get(name_fld) or p.get("name") or "").lower()): p for p in parties}
+    matches = difflib.get_close_matches(q, list(labels.keys()), n=1, cutoff=cutoff)
+    if matches:
+        hit = labels[matches[0]]
+        return {"name": hit.get("name"), "label": hit.get(name_fld) or hit.get("name")}
+    return None
+
+
+def _fuzzy_match_item(raw_name, items, cutoff=0.4):
+    if not raw_name or not items:
+        return None
+    q = raw_name.strip().lower()
+
+    # Exact / substring pass
+    for it in items:
+        code = it.get("name") or ""
+        label = it.get("item_name") or code
+        if q == code.lower() or q == label.lower() or q in label.lower() or q in code.lower():
+            return it
+
+    # difflib fuzzy pass
+    candidates = {}
+    for it in items:
+        candidates[(it.get("item_name") or "").lower()] = it
+        candidates[(it.get("name") or "").lower()] = it
+    matches = difflib.get_close_matches(q, list(candidates.keys()), n=1, cutoff=cutoff)
+    if matches:
+        return candidates[matches[0]]
+    return None
+
+
+def _get_item_actual_qty(item_code):
+    """Return total actual_qty across warehouses from ERPNext Bin table."""
+    try:
+        bins = frappe.get_all(
+            "Bin",
+            filters={"item_code": item_code},
+            fields=["actual_qty"],
+        )
+        return round(sum(flt(b.get("actual_qty")) for b in bins), 2)
+    except Exception:
+        return None
+
+
+@frappe.whitelist()
+def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
+    """Parse a pasted WhatsApp/text order into matched Party, Items, and optional Bin stock."""
+    _assert_erp_user()
+    if doctype not in ITEMIZED_DOCTYPES:
+        doctype = "Quotation"
+    if not frappe.has_permission(doctype, "create") and not frappe.has_permission(doctype, "read"):
+        frappe.throw(f"Not permitted to access {doctype}.", frappe.PermissionError)
+
+    raw_prompt = (prompt or "").strip()
+    if not raw_prompt:
+        frappe.throw("Please paste an order message or prompt.")
+
+    party_type = "Supplier" if doctype in BUYING_DOCTYPES else "Customer"
+    name_fld = "customer_name" if party_type == "Customer" else "supplier_name"
+
+    ai_cfg = _get_ai_settings()
+    engine = "fallback"
+    parsed = None
+    if ai_cfg:
+        try:
+            parsed = _call_openai_compatible_llm(raw_prompt, doctype, ai_cfg)
+            if parsed:
+                engine = "ai"
+        except Exception:
+            frappe.log_error(frappe.get_traceback(), "Mobile ERP AI Order Parser")
+            parsed = None
+
+    if not parsed:
+        parsed = _fallback_parse_prompt(raw_prompt)
+        engine = "fallback"
+
+    parties = frappe.get_all(
+        party_type,
+        filters={"disabled": 0},
+        fields=["name", name_fld],
+        limit_page_length=250,
+    )
+    items = frappe.get_all(
+        "Item",
+        filters={"disabled": 0},
+        fields=["name", "item_name", "standard_rate", "stock_uom"],
+        limit_page_length=250,
+    )
+
+    matched_party = _fuzzy_match_party(parsed.get("party") or "", party_type, parties)
+    matched_items = []
+    unmatched_items = []
+
+    for row in (parsed.get("items") or []):
+        raw_item_name = (row.get("name") or "").strip()
+        qty = flt(row.get("qty") or 1)
+        if not raw_item_name or qty <= 0:
+            continue
+        hit = _fuzzy_match_item(raw_item_name, items)
+        if hit:
+            code = hit.get("name")
+            actual_qty = _get_item_actual_qty(code)
+            matched_items.append({
+                "item_code": code,
+                "item_name": hit.get("item_name") or code,
+                "qty": qty,
+                "rate": flt(hit.get("standard_rate") or 0),
+                "stock_uom": hit.get("stock_uom") or "",
+                "actual_qty": actual_qty,
+                "low_stock": actual_qty is not None and qty > actual_qty,
+            })
+        else:
+            unmatched_items.append({"name": raw_item_name, "qty": qty})
+
+    return {
+        "ok": 1,
+        "engine": engine,
+        "doctype": doctype,
+        "party_type": party_type,
+        "party": matched_party,
+        "items": matched_items,
+        "unmatched_items": unmatched_items,
+    }
