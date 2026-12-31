@@ -1,3 +1,4 @@
+import re
 import json
 import frappe
 from frappe.utils import today, add_days, flt, cint
@@ -493,16 +494,17 @@ def search_mobile_parties(party_type="Customer", query=""):
         order_by=f"{name_fld} asc",
         limit_page_length=40,
     )
-    return [{"name": r.name, "label": r.get(name_fld) or r.name} for r in rows]
-
-@frappe.whitelist()
-def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"):
+    return [{"name": r.name, "label": r.get(name_fld) or r.name} for r @frappe.whitelist()
+def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard", cc_email="", custom_subject=""):
     _assert_erp_user()
     if doctype not in SUPPORTED_DOCTYPES:
         frappe.throw("Unsupported DocType.")
-    to_email = (recipient_email or "").strip()
-    if not to_email or "@" not in to_email:
-        frappe.throw("Enter a valid recipient email address.")
+
+    to_list = [e.strip() for e in re.split(r"[,;]+", str(recipient_email or "")) if "@" in e.strip()]
+    if not to_list:
+        frappe.throw("Enter at least one valid recipient email address.")
+
+    cc_list = [e.strip() for e in re.split(r"[,;]+", str(cc_email or "")) if "@" in e.strip()]
 
     doc = frappe.get_doc(doctype, name)
     party = (
@@ -514,10 +516,12 @@ def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"
     total = flt(getattr(doc, "grand_total", None) or getattr(doc, "paid_amount", 0))
     pf = print_format or "Standard"
     pdf_att = frappe.attach_print(doctype, name, file_name=name, print_format=pf)
+    subj = (custom_subject or "").strip() or f"{doctype} {name} from {doc.company}"
 
     frappe.sendmail(
-        recipients=[to_email],
-        subject=f"{doctype} {name} from {doc.company}",
+        recipients=to_list,
+        cc=cc_list or None,
+        subject=subj,
         message=f"<p>Dear {frappe.utils.escape_html(party)},</p><p>Please find attached your <b>{frappe.utils.escape_html(doctype)} ({frappe.utils.escape_html(name)})</b> for <b>R {total:,.2f}</b>.</p><p>Kind regards,<br>{frappe.utils.escape_html(doc.company)}</p>",
         attachments=[pdf_att],
         reference_doctype=doctype,
@@ -525,4 +529,4 @@ def email_mobile_erp_doc(doctype, name, recipient_email, print_format="Standard"
         now=True,
     )
     frappe.clear_messages()
-    return {"ok": 1, "sent_to": to_email}
+    return {"ok": 1, "sent_to": ", ".join(to_list), "cc": ", ".join(cc_list)}
