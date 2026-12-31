@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "sec_global",
+  "default_cc_email",
   "enable_quotation",
   "enable_sales_order",
   "enable_delivery_note",
@@ -32,6 +33,12 @@
    "fieldname": "sec_global",
    "fieldtype": "Section Break",
    "label": "Global Enabled Mobile Tabs"
+  },
+  {
+   "description": "Auto-filled into the CC field when emailing PDFs from /erp-mobile (comma-separated allowed)",
+   "fieldname": "default_cc_email",
+   "fieldtype": "Data",
+   "label": "Default CC Email"
   },
   {
    "default": "1",

@@ -377,12 +377,12 @@
         }
     };
 
-    const sendViaEmail = (dt, name, defaultEmail, fmtName) => {
+    const sendViaEmail = (dt, name, defaultEmail, fmtName, defaultCc) => {
         const useFmt = fmtName || DATA.default_print_format || "Standard";
         const emModal = document.getElementById("me-email-modal");
         document.getElementById("em-modal-title").textContent = `${dt} (${name})`;
         document.getElementById("em-to").value = defaultEmail || "";
-        document.getElementById("em-cc").value = "";
+        document.getElementById("em-cc").value = defaultCc || "";
         document.getElementById("em-subj").value = `${dt} ${name} from {{ company_name }}`;
         emModal.style.display = "block";
 
@@ -553,7 +553,7 @@
                     };
                 }
                 document.getElementById("md-wa-btn").onclick = () => shareViaWhatsApp(dt, name, m.party, m.total, m.party_phone, DATA.default_print_format);
-                document.getElementById("md-em-btn").onclick = () => sendViaEmail(dt, name, m.party_email, DATA.default_print_format);
+                document.getElementById("md-em-btn").onclick = () => sendViaEmail(dt, name, m.party_email, DATA.default_print_format, m.default_cc);
                 document.getElementById("md-pdf-btn").onclick = () => openInAppPrint(dt, name, DATA.default_print_format, m);
                 document.getElementById("md-desk-btn").onclick = () => {
                     window.location.href = `/desk/${encodeURIComponent(dt.toLowerCase().replace(/ /g, "-"))}/${encodeURIComponent(name)}`;
@@ -625,7 +625,7 @@
         };
         document.getElementById("md-em-print").onclick = () => {
             const meta = docMeta || {};
-            sendViaEmail(dt, name, meta.party_email || "", activeFmt);
+            sendViaEmail(dt, name, meta.party_email || "", activeFmt, meta.default_cc || "");
         };
         document.getElementById("md-print-now").onclick = () => {
             try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (e) { window.print(); }

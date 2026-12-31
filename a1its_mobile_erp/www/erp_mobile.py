@@ -381,6 +381,20 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     frappe.db.commit()
     return {"ok": 1, "name": target_doc.name, "doctype": target_doctype}
 
+def _get_default_cc(party_id="", primary_email=""):
+    ccs = []
+    if frappe.db.exists("DocType", "Mobile ERP Settings"):
+        d_cc = frappe.db.get_single_value("Mobile ERP Settings", "default_cc_email") or ""
+        ccs.extend([x.strip() for x in d_cc.split(",") if "@" in x.strip()])
+    if party_id:
+        contact_links = frappe.get_all("Dynamic Link", filters={"link_doctype": ["in", ["Customer", "Supplier"]], "link_name": party_id, "parenttype": "Contact"}, pluck="parent")
+        for c_name in contact_links:
+            for em in frappe.get_all("Contact Email", filters={"parent": c_name}, pluck="email_id"):
+                em_clean = (em or "").strip()
+                if em_clean and em_clean != primary_email and em_clean not in ccs:
+                    ccs.append(em_clean)
+    return ", ".join(ccs)
+
 @frappe.whitelist()
 def get_mobile_erp_doc_detail(doctype, name):
     _assert_erp_user()
@@ -438,6 +452,7 @@ def get_mobile_erp_doc_detail(doctype, name):
         "party_id": party_id,
         "party_phone": party_phone,
         "party_email": party_email,
+        "default_cc": _get_default_cc(party_id, party_email),
         "sales_partner": getattr(doc, "sales_partner", "") or "",
         "commission_rate": flt(getattr(doc, "commission_rate", 0)),
         "total_commission": flt(getattr(doc, "total_commission", 0)),
