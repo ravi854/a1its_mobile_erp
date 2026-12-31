@@ -89,6 +89,7 @@
         <textarea id="me-ai-prompt" class="me-in" rows="2" style="height:auto;padding:8px 10px;margin-bottom:6px;resize:vertical;font-size:13.5px;" placeholder='e.g. "50 bags of cement and 20 steel rod for ABC Hardware"'></textarea>
         <div style="display:flex;gap:8px;align-items:center;">
           <button type="button" id="me-ai-parse-btn" class="me-btn" style="height:38px;font-size:13px;background:#0369a1;flex:0 0 auto;width:auto;padding:0 16px;">Parse &amp; Fill</button>
+        <button type="button" id="me-voice-btn" style="height:40px;padding:0 13px;border:1px solid #0284c7;border-radius:10px;background:#fff;color:#0284c7;font-weight:800;font-size:13px;cursor:pointer;">&#127908; Speak</button>
           <span id="me-ai-status" style="font-size:12px;color:#475569;"></span>
         </div>
       </div>
@@ -974,5 +975,79 @@
         selectDoctype(curDt);
     }
 })();
+
+    // 1-Tap Web Speech API Voice Dictation -> Auto Parse & Fill
+    (function () {
+        const vBtn = document.getElementById("me-voice-btn");
+        const pBox = document.getElementById("me-ai-prompt");
+        const pBtn = document.getElementById("me-ai-parse-btn");
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!vBtn || !pBox) return;
+        if (!SpeechRec) {
+            vBtn.style.display = "none";
+            return;
+        }
+        let rec = null;
+        let listening = false;
+
+        const resetMicUi = () => {
+            listening = false;
+            vBtn.innerHTML = "&#127908; Speak";
+            vBtn.style.background = "#fff";
+            vBtn.style.color = "#0284c7";
+            vBtn.style.borderColor = "#0284c7";
+        };
+
+        vBtn.onclick = () => {
+            if (listening && rec) {
+                try { rec.stop(); } catch (e) {}
+                resetMicUi();
+                return;
+            }
+            rec = new SpeechRec();
+            rec.lang = "en-ZA";
+            rec.interimResults = true;
+            rec.maxAlternatives = 1;
+            const prefix = (pBox.value || "").trim();
+
+            rec.onstart = () => {
+                listening = true;
+                vBtn.innerHTML = "&#9209; Listening...";
+                vBtn.style.background = "#dc2626";
+                vBtn.style.color = "#fff";
+                vBtn.style.borderColor = "#dc2626";
+            };
+
+            rec.onresult = (ev) => {
+                let transcript = "";
+                for (let i = 0; i < ev.results.length; i++) {
+                    transcript += ev.results[i][0].transcript;
+                }
+                pBox.value = prefix ? (prefix + "\n" + transcript.trim()) : transcript.trim();
+            };
+
+            rec.onerror = (ev) => {
+                resetMicUi();
+                if (ev && ev.error === "not-allowed") {
+                    alert("Microphone permission denied. Please allow mic access in your browser settings.");
+                }
+            };
+
+            rec.onend = () => {
+                const wasListening = listening;
+                resetMicUi();
+                if (wasListening && (pBox.value || "").trim() && pBtn) {
+                    pBtn.click();
+                }
+            };
+
+            try {
+                rec.start();
+            } catch (e) {
+                resetMicUi();
+            }
+        };
+    })();
+
 </script>
 {% endblock %}
