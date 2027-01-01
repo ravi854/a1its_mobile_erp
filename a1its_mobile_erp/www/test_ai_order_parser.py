@@ -137,9 +137,10 @@ class TestAIOrderParser(unittest.TestCase):
 
     def test_fifo_payment_allocation_r500_split(self):
         # Verify R500 payment across older R300 invoice + newer R400 invoice allocates R300 and R200 in FIFO order
+        from types import SimpleNamespace
         open_invs = [
-            frappe._dict({"name": "ACC-SINV-OLDER-300", "grand_total": 300.0, "outstanding_amount": 300.0}),
-            frappe._dict({"name": "ACC-SINV-NEWER-400", "grand_total": 400.0, "outstanding_amount": 400.0}),
+            SimpleNamespace({"name": "ACC-SINV-OLDER-300", "grand_total": 300.0, "outstanding_amount": 300.0}),
+            SimpleNamespace({"name": "ACC-SINV-NEWER-400", "grand_total": 400.0, "outstanding_amount": 400.0}),
         ]
         rem_to_alloc = 500.0
         refs = []
