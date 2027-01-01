@@ -668,12 +668,14 @@ def _fallback_parse_prompt(raw_prompt: str) -> dict:
     )
 
     party = ""
-    pm = re.search(r"\b(?:for|to|from)\s+([A-Za-z0-9 &._'-]+?)(?=\s*(?:@|at\b|price\b|r\s*\d|zar\s*\d|,|\n|$))", norm, flags=re.IGNORECASE)
-    if pm:
+    party_pat = re.compile(r"\b(?:for|to|from)\s+([A-Za-z0-9 &._'-]+?)(?=\s*(?:@|at\b|price\b|r\s*\d|zar\s*\d|,|\n|$))", flags=re.IGNORECASE)
+    for pm in party_pat.finditer(norm):
         cand = pm.group(1).strip()
-        if not re.match(r"^\d", cand):
+        if cand and not re.match(r"^\d", cand):
             party = cand
-            norm = norm[:pm.start()] + " " + norm[pm.end():]
+            break
+    if party:
+        norm = party_pat.sub(lambda mm: "" if not re.match(r"^\d", mm.group(1).strip()) else mm.group(0), norm)
 
     norm = re.sub(r"^(?:please\s+)?(?:create|make|add|send|new)?\s*(?:a\s+|an\s+)?(?:quotation|quote|sales\s+order|order|sales\s+invoice|invoice|delivery\s+note|po|purchase\s+order|rfq)\b[:\s-]*", "", norm, flags=re.IGNORECASE).strip()
 
@@ -720,27 +722,46 @@ def _fuzzy_match_party(raw_name, party_type, parties, cutoff=0.45):
     return None
 
 
-def _fuzzy_match_item(raw_name, items, cutoff=0.4):
-    if not raw_name or not items:
+def _fuzzy_match_item(raw_name, items):
+    q = str(raw_name or "").strip().lower()
+    if not q or not items:
         return None
-    q = raw_name.strip().lower()
 
-    # Exact / substring pass
+    # 1. Exact case-insensitive match on item_code or item_name (e.g. "cakes" -> "Cakes", not "Cakes Balls")
     for it in items:
-        code = it.get("name") or ""
-        label = it.get("item_name") or code
-        if q == code.lower() or q == label.lower() or q in label.lower() or q in code.lower():
+        code = str(it.get("name") or "").strip().lower()
+        iname = str(it.get("item_name") or "").strip().lower()
+        if q == code or q == iname:
             return it
 
-    # difflib fuzzy pass
-    candidates = {}
+    # 2. Exact singular/plural match (e.g. "cake" -> "Cakes")
+    q_alt = q[:-1] if q.endswith("s") and len(q) > 2 else (q + "s")
     for it in items:
-        candidates[(it.get("item_name") or "").lower()] = it
-        candidates[(it.get("name") or "").lower()] = it
-    matches = difflib.get_close_matches(q, list(candidates.keys()), n=1, cutoff=cutoff)
-    if matches:
-        return candidates[matches[0]]
-    return None
+        code = str(it.get("name") or "").strip().lower()
+        iname = str(it.get("item_name") or "").strip().lower()
+        if q_alt == code or q_alt == iname:
+            return it
+
+    # 3. Prefix / substring match preferring shortest exact-length candidate
+    sub_hits = []
+    for it in items:
+        code = str(it.get("name") or "").strip().lower()
+        iname = str(it.get("item_name") or "").strip().lower()
+        if q in code or q in iname:
+            sub_hits.append((len(iname or code), it))
+    if sub_hits:
+        sub_hits.sort(key=lambda x: x[0])
+        return sub_hits[0][1]
+
+    # 4. Difflib close-match fallback
+    import difflib
+    choices = {}
+    for it in items:
+        for val in (it.get("name"), it.get("item_name")):
+            if val:
+                choices[str(val).strip().lower()] = it
+    best = difflib.get_close_matches(q, list(choices.keys()), n=1, cutoff=0.55)
+    return choices[best[0]] if best else None
 
 
 def _get_item_actual_qty(item_code):
@@ -840,6 +861,12 @@ def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
                 if inline_rate is not None
                 else (flt(row.get("rate")) if flt(row.get("rate")) > 0 else (prompt_price if prompt_price is not None and len(parsed.get("items") or []) == 1 else flt(hit.get("standard_rate") or 0)))
             )
+            q_low = clean_item_name.lower()
+            cands = [
+                {"item_code": x.get("name"), "item_name": x.get("item_name") or x.get("name"), "rate": flt(x.get("standard_rate") or 0)}
+                for x in items
+                if q_low in str(x.get("name") or "").lower() or q_low in str(x.get("item_name") or "").lower()
+            ][:6]
             matched_items.append({
                 "item_code": code,
                 "item_name": hit.get("item_name") or code,
@@ -848,6 +875,7 @@ def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
                 "stock_uom": hit.get("stock_uom") or "",
                 "actual_qty": actual_qty,
                 "low_stock": actual_qty is not None and qty > actual_qty,
+                "candidates": cands if len(cands) > 1 else [],
             })
         else:
             unmatched_items.append({"name": raw_item_name, "qty": qty})

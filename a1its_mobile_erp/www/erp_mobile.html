@@ -301,6 +301,11 @@
                         });
                     });
                     renderLines();
+                            const taEl = document.getElementById("me-ai-prompt");
+                            if (taEl) {
+                                const unm = (res.unmatched_items || []).map((u) => `${u.qty} ${u.name}`).join("\n");
+                                taEl.value = unm;
+                            }
                     const engineLbl = res.engine === "ai" ? "AI" : "Smart Fallback";
                     const miss = (res.unmatched_items || []).length;
                     statusEl.textContent = `Filled ${(res.items || []).length} item(s) via ${engineLbl}` + (miss ? ` (${miss} unmatched)` : ".");
