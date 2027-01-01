@@ -727,27 +727,33 @@ def _fuzzy_match_item(raw_name, items):
     if not q or not items:
         return None
 
-    # 1. Exact case-insensitive match on item_code or item_name (e.g. "cakes" -> "Cakes", not "Cakes Balls")
+    def _norm(s):
+        return re.sub(r"\s+", " ", re.sub(r"(?:\s*&\s*|\s+and\s+|\s+n\s+)", " n ", str(s or "").strip().lower())).strip()
+
+    qn = _norm(q)
+
+    # 1. Exact case-insensitive match (with & / and / n normalized)
     for it in items:
         code = str(it.get("name") or "").strip().lower()
         iname = str(it.get("item_name") or "").strip().lower()
-        if q == code or q == iname:
+        if q in (code, iname) or qn in (_norm(code), _norm(iname)):
             return it
 
-    # 2. Exact singular/plural match (e.g. "cake" -> "Cakes")
+    # 2. Exact singular/plural match
     q_alt = q[:-1] if q.endswith("s") and len(q) > 2 else (q + "s")
+    qn_alt = _norm(q_alt)
     for it in items:
         code = str(it.get("name") or "").strip().lower()
         iname = str(it.get("item_name") or "").strip().lower()
-        if q_alt == code or q_alt == iname:
+        if q_alt in (code, iname) or qn_alt in (_norm(code), _norm(iname)):
             return it
 
-    # 3. Prefix / substring match preferring shortest exact-length candidate
+    # 3. Substring match preferring shortest candidate
     sub_hits = []
     for it in items:
-        code = str(it.get("name") or "").strip().lower()
-        iname = str(it.get("item_name") or "").strip().lower()
-        if q in code or q in iname:
+        code = _norm(it.get("name"))
+        iname = _norm(it.get("item_name"))
+        if qn in code or qn in iname:
             sub_hits.append((len(iname or code), it))
     if sub_hits:
         sub_hits.sort(key=lambda x: x[0])
@@ -759,8 +765,8 @@ def _fuzzy_match_item(raw_name, items):
     for it in items:
         for val in (it.get("name"), it.get("item_name")):
             if val:
-                choices[str(val).strip().lower()] = it
-    best = difflib.get_close_matches(q, list(choices.keys()), n=1, cutoff=0.72)
+                choices[_norm(val)] = it
+    best = difflib.get_close_matches(qn, list(choices.keys()), n=1, cutoff=0.72)
     return choices[best[0]] if best else None
 
 
@@ -832,7 +838,7 @@ def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
         "Item",
         filters={"disabled": 0},
         fields=["name", "item_name", "standard_rate", "stock_uom"],
-        limit_page_length=250,
+        limit_page_length=2000,
     )
 
     matched_party = _fuzzy_match_party(parsed.get("party") or "", party_type, parties)
