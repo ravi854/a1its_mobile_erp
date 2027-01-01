@@ -167,6 +167,21 @@
   </div>
 
   {% endif %}
+  <!-- Delivery Date Picker Modal for Quotation -> Sales Order -->
+  <div id="me-conv-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.75);z-index:1060;padding:14px;">
+    <div style="max-width:420px;margin:60px auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:8px;margin-bottom:12px;">
+        <div>
+          <div id="cv-modal-sub" style="font-size:11px;font-weight:800;color:#0284c7;text-transform:uppercase;">Convert Document</div>
+          <div id="cv-modal-title" style="font-size:16px;font-weight:900;color:#0f172a;">Select Delivery Date</div>
+        </div>
+        <button type="button" id="cv-close" style="border:none;background:#f1f5f9;color:#0f172a;width:34px;height:34px;border-radius:50%;font-size:18px;font-weight:900;cursor:pointer;">&times;</button>
+      </div>
+      <label id="cv-date-lbl" style="display:block;font-size:12px;font-weight:800;color:#475569;margin-bottom:4px;">Delivery Date *</label>
+      <input type="date" id="cv-deliv-date" class="me-in">
+      <button type="button" id="cv-confirm-btn" class="me-btn me-btn-green">&#10003; Create Sales Order</button>
+    </div>
+  </div>
   <!-- In-App Email Modal (To, CC, Subject) -->
   <div id="me-email-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.75);z-index:1050;padding:14px;overflow-y:auto;">
     <div style="max-width:520px;margin:24px auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.4);">
@@ -731,7 +746,15 @@
             const st = r.docstatus === 1 ? (r.status || "Submitted") : (r.docstatus === 2 ? "Cancelled" : "Draft");
             const stBg = r.docstatus === 1 ? "#dcfce7;color:#166534" : "#fef3c7;color:#92400e";
             const nextDt = (r.docstatus === 1 && CONVERT_MAP[curDt]) ? CONVERT_MAP[curDt] : "";
-            const convBtn = nextDt ? `<button type="button" class="me-badge me-conv" data-name="${esc(r.name)}" data-target="${esc(nextDt)}" style="background:#e0f2fe;color:#0369a1;border:none;cursor:pointer;">&rarr; ${esc(nextDt)}</button>` : "";
+            const convBtn = (curDt === "Quotation" && r.linked_so)
+                ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">SO: ${esc(r.linked_so)}</span>`
+                : (curDt === "Sales Order" && r.linked_dn)
+                ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">DN: ${esc(r.linked_dn)}</span>`
+                : (curDt === "Delivery Note" && r.linked_sinv)
+                ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">INV: ${esc(r.linked_sinv)}</span>`
+                : ((r.docstatus === 1 && nextDt)
+                    ? `<button type="button" class="me-conv" data-name="${esc(r.name)}" data-target="${esc(nextDt)}" style="font-size:11.5px;padding:4px 9px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:700;cursor:pointer;">&rarr; ${esc(nextDt)}</button>`
+                    : "");
             return `<div class="me-row">
                 <div class="me-open" data-name="${esc(r.name)}" style="cursor:pointer;flex:1;">
                     <div><b>${esc(r.name)}</b> <span class="me-badge" style="background:${stBg};">${esc(st)}</span></div>
@@ -752,24 +775,54 @@
             el.onclick = () => openInAppPrint(curDt, el.getAttribute("data-name"));
         });
 
+        const executeConvertDoc = (srcName, targetDt, delivDate) => {
+            fetch("/api/method/a1its_mobile_erp.www.erp_mobile.convert_mobile_erp_doc", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
+                body: JSON.stringify({ source_doctype: curDt, source_name: srcName, target_doctype: targetDt, delivery_date: delivDate || "" }),
+            })
+                .then((r) => r.json())
+                .then((d) => {
+                    if (d.message && d.message.ok) {
+                        alert(`Created draft ${d.message.doctype}: ${d.message.name}`);
+                        selectDoctype(d.message.doctype);
+                    } else {
+                        let msg = "Could not convert document.";
+                        try {
+                            const arr = JSON.parse(d._server_messages || "[]");
+                            if (arr.length) msg = String(JSON.parse(arr[0]).message || msg).replace(/<[^>]*>/g, "");
+                        } catch (e) {}
+                        alert(msg);
+                    }
+                });
+        };
+
         box.querySelectorAll(".me-conv").forEach((btn) => {
             btn.onclick = () => {
-                const sName = btn.getAttribute("data-name");
-                const tDt = btn.getAttribute("data-target");
-                fetch("/api/method/a1its_mobile_erp.www.erp_mobile.convert_mobile_erp_doc", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json", "X-Frappe-CSRF-Token": (window.frappe && frappe.csrf_token) || "" },
-                    body: JSON.stringify({ source_doctype: curDt, source_name: sName, target_doctype: tDt }),
-                })
-                    .then((r) => r.json())
-                    .then((d) => {
-                        if (d.message && d.message.ok) {
-                            alert(`Created ${tDt}: ${d.message.name}`);
-                            selectDoctype(tDt);
-                        } else {
-                            alert("Could not convert document.");
-                        }
-                    });
+                const srcName = btn.getAttribute("data-name");
+                const targetDt = btn.getAttribute("data-target");
+                if ((curDt === "Quotation" && targetDt === "Sales Order") || (curDt === "Sales Order" && targetDt === "Delivery Note") || (curDt === "Delivery Note" && targetDt === "Sales Invoice")) {
+                    const cvModal = document.getElementById("me-conv-modal");
+                    const cvDate = document.getElementById("cv-deliv-date");
+                    const confirmBtn = document.getElementById("cv-confirm-btn");
+                    const isInv = targetDt === "Sales Invoice";
+                    const isDn = targetDt === "Delivery Note";
+                    document.getElementById("cv-modal-sub").textContent = `Convert to ${targetDt}`;
+                    document.getElementById("cv-date-lbl").textContent = isInv ? "Payment Due Date *" : (isDn ? "Delivery / Dispatch Date *" : "Delivery Date *");
+                    document.getElementById("cv-modal-title").textContent = `${srcName} → ${targetDt}`;
+                    confirmBtn.innerHTML = `&#10003; Create ${esc(targetDt)}`;
+                    cvDate.value = new Date().toISOString().slice(0, 10);
+                    cvModal.style.display = "block";
+                    document.getElementById("cv-close").onclick = () => { cvModal.style.display = "none"; };
+                    confirmBtn.onclick = () => {
+                        const chosen = (cvDate.value || "").trim();
+                        if (!chosen) return alert("Please select a date.");
+                        cvModal.style.display = "none";
+                        executeConvertDoc(srcName, targetDt, chosen);
+                    };
+                } else {
+                    executeConvertDoc(srcName, targetDt, "");
+                }
             };
         });
     };

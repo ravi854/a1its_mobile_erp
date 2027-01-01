@@ -124,6 +124,36 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
             order_by="creation desc",
             limit_page_length=15,
         )
+        if doctype == "Quotation" and recent:
+            q_names = [r.name for r in recent]
+            so_links = frappe.get_all(
+                "Sales Order Item",
+                filters={"prevdoc_docname": ["in", q_names], "docstatus": ["!=", 2]},
+                fields=["prevdoc_docname", "parent"],
+            )
+            so_map = {x.prevdoc_docname: x.parent for x in so_links}
+            for r in recent:
+                r["linked_so"] = so_map.get(r.name, "")
+        elif doctype == "Sales Order" and recent:
+            so_names = [r.name for r in recent]
+            dn_links = frappe.get_all(
+                "Delivery Note Item",
+                filters={"against_sales_order": ["in", so_names], "docstatus": ["!=", 2]},
+                fields=["against_sales_order", "parent"],
+            )
+            dn_map = {x.against_sales_order: x.parent for x in dn_links}
+            for r in recent:
+                r["linked_dn"] = dn_map.get(r.name, "")
+        elif doctype == "Delivery Note" and recent:
+            dn_names = [r.name for r in recent]
+            sinv_links = frappe.get_all(
+                "Sales Invoice Item",
+                filters={"delivery_note": ["in", dn_names], "docstatus": ["!=", 2]},
+                fields=["delivery_note", "parent"],
+            )
+            sinv_map = {x.delivery_note: x.parent for x in sinv_links}
+            for r in recent:
+                r["linked_sinv"] = sinv_map.get(r.name, "")
     else:
         date_fld = "transaction_date" if doctype == "Purchase Order" else "posting_date"
         recent = frappe.get_all(
@@ -388,7 +418,7 @@ def create_mobile_erp_doc(doctype, payload_json, submit_now=1):
 
 
 @frappe.whitelist()
-def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
+def convert_mobile_erp_doc(source_doctype, source_name, target_doctype, delivery_date=None):
     _assert_erp_user()
     mappers = {
         ("Quotation", "Sales Order"): "erpnext.selling.doctype.quotation.quotation.make_sales_order",
@@ -402,9 +432,50 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype):
     if not fn_path:
         frappe.throw(f"Conversion from {source_doctype} to {target_doctype} is not configured.")
 
+    if source_doctype == "Quotation" and target_doctype == "Sales Order":
+        existing_so = frappe.db.get_value(
+            "Sales Order Item",
+            {"prevdoc_docname": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_so:
+            frappe.throw(f"Sales Order {existing_so} already exists for Quotation {source_name}. Duplicate orders are blocked.")
+        if not delivery_date:
+            frappe.throw("Please select a Delivery Date before creating the Sales Order.")
+    elif source_doctype == "Sales Order" and target_doctype == "Delivery Note":
+        existing_dn = frappe.db.get_value(
+            "Delivery Note Item",
+            {"against_sales_order": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_dn:
+            frappe.throw(f"Delivery Note {existing_dn} already exists for Sales Order {source_name}. Duplicate delivery notes are blocked.")
+        if not delivery_date:
+            frappe.throw("Please select a Delivery / Dispatch Date before creating the Delivery Note.")
+    elif source_doctype == "Delivery Note" and target_doctype == "Sales Invoice":
+        existing_sinv = frappe.db.get_value(
+            "Sales Invoice Item",
+            {"delivery_note": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_sinv:
+            frappe.throw(f"Sales Invoice {existing_sinv} already exists for Delivery Note {source_name}. Duplicate invoices are blocked.")
+
     target_doc = frappe.call(fn_path, source_name=source_name)
+    def_date = delivery_date or add_days(today(), 7)
+    if target_doctype == "Sales Order":
+        target_doc.delivery_date = delivery_date or getattr(target_doc, "delivery_date", None) or def_date
+        for row in (getattr(target_doc, "items", None) or []):
+            row.delivery_date = target_doc.delivery_date
+    elif target_doctype == "Delivery Note" and delivery_date:
+        target_doc.posting_date = delivery_date
+    elif target_doctype in ("Sales Invoice", "Purchase Invoice"):
+        if not getattr(target_doc, "posting_date", None):
+            target_doc.posting_date = today()
+        target_doc.due_date = delivery_date or getattr(target_doc, "due_date", None) or add_days(target_doc.posting_date, 7)
     target_doc.insert()
     frappe.db.commit()
+    frappe.clear_messages()
     return {"ok": 1, "name": target_doc.name, "doctype": target_doctype}
 
 def _get_default_cc(party_id="", primary_email=""):
