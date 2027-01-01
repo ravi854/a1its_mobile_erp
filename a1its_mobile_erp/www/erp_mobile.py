@@ -116,6 +116,19 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
             order_by="creation desc",
             limit_page_length=15,
         )
+        if recent:
+            rfq_names = [r.name for r in recent]
+            po_links = frappe.get_all(
+                "Purchase Order Item",
+                filters={"request_for_quotation": ["in", rfq_names], "docstatus": ["!=", 2]},
+                fields=["request_for_quotation", "parent"],
+            )
+            po_map = {x.request_for_quotation: x.parent for x in po_links}
+            for r in recent:
+                r["linked_po"] = po_map.get(r.name, "")
+                sup_row = frappe.db.get_value("Request for Quotation Supplier", {"parent": r.name}, "supplier")
+                if sup_row:
+                    r["supplier_name"] = frappe.db.get_value("Supplier", sup_row, "supplier_name") or sup_row
     elif doctype in ("Quotation", "Sales Order", "Delivery Note", "Sales Invoice"):
         date_fld = "posting_date" if doctype in ("Delivery Note", "Sales Invoice") else "transaction_date"
         recent = frappe.get_all(
@@ -507,7 +520,21 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype, delivery
         if existing_pinv:
             frappe.throw(f"Purchase Invoice {existing_pinv} already exists for Purchase Order {source_name}. Duplicate purchase invoices are blocked.")
 
-    target_doc = frappe.call(fn_path, source_name=source_name)
+    call_kwargs = {"source_name": source_name}
+    if source_doctype == "Request for Quotation" and target_doctype == "Purchase Order":
+        rfq_doc = frappe.get_doc("Request for Quotation", source_name)
+        first_sup = rfq_doc.suppliers[0].supplier if getattr(rfq_doc, "suppliers", None) else ""
+        if not first_sup:
+            frappe.throw(f"Request for Quotation {source_name} has no supplier listed.")
+        existing_po = frappe.db.get_value(
+            "Purchase Order Item",
+            {"request_for_quotation": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_po:
+            frappe.throw(f"Purchase Order {existing_po} already exists for RFQ {source_name}. Duplicate orders are blocked.")
+        call_kwargs["args"] = {"for_supplier": first_sup}
+    target_doc = frappe.call(fn_path, **call_kwargs)
     def_date = delivery_date or add_days(today(), 7)
     if target_doctype == "Sales Order":
         target_doc.delivery_date = delivery_date or getattr(target_doc, "delivery_date", None) or def_date

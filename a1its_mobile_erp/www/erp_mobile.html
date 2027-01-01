@@ -756,6 +756,8 @@
                 ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">PR: ${esc(r.linked_pr)}</span>`
                 : (curDt === "Purchase Receipt" && r.linked_pinv)
                 ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">PINV: ${esc(r.linked_pinv)}</span>`
+                : (curDt === "Request for Quotation" && r.linked_po)
+                ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">PO: ${esc(r.linked_po)}</span>`
                 : ((r.docstatus === 1 && nextDt)
                     ? `<button type="button" class="me-conv" data-name="${esc(r.name)}" data-target="${esc(nextDt)}" style="font-size:11.5px;padding:4px 9px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:700;cursor:pointer;">&rarr; ${esc(nextDt)}</button>`
                     : "");
