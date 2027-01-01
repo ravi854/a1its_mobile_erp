@@ -162,6 +162,26 @@ def get_mobile_erp_bootstrap(doctype="Quotation"):
             order_by="creation desc",
             limit_page_length=15,
         )
+        if doctype == "Purchase Order" and recent:
+            po_names = [r.name for r in recent]
+            pr_links = frappe.get_all(
+                "Purchase Receipt Item",
+                filters={"purchase_order": ["in", po_names], "docstatus": ["!=", 2]},
+                fields=["purchase_order", "parent"],
+            )
+            pr_map = {x.purchase_order: x.parent for x in pr_links}
+            for r in recent:
+                r["linked_pr"] = pr_map.get(r.name, "")
+        elif doctype == "Purchase Receipt" and recent:
+            pr_names = [r.name for r in recent]
+            pinv_links = frappe.get_all(
+                "Purchase Invoice Item",
+                filters={"purchase_receipt": ["in", pr_names], "docstatus": ["!=", 2]},
+                fields=["purchase_receipt", "parent"],
+            )
+            pinv_map = {x.purchase_receipt: x.parent for x in pinv_links}
+            for r in recent:
+                r["linked_pinv"] = pinv_map.get(r.name, "")
 
     default_pf = (
         frappe.db.get_value("Property Setter", {"doc_type": doctype, "property": "default_print_format"}, "value")
@@ -425,8 +445,10 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype, delivery
         ("Sales Order", "Delivery Note"): "erpnext.selling.doctype.sales_order.sales_order.make_delivery_note",
         ("Sales Order", "Sales Invoice"): "erpnext.selling.doctype.sales_order.sales_order.make_sales_invoice",
         ("Delivery Note", "Sales Invoice"): "erpnext.stock.doctype.delivery_note.delivery_note.make_sales_invoice",
+        ("Request for Quotation", "Purchase Order"): "erpnext.buying.doctype.request_for_quotation.request_for_quotation.make_purchase_order",
         ("Purchase Order", "Purchase Receipt"): "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_receipt",
         ("Purchase Order", "Purchase Invoice"): "erpnext.buying.doctype.purchase_order.purchase_order.make_purchase_invoice",
+        ("Purchase Receipt", "Purchase Invoice"): "erpnext.stock.doctype.purchase_receipt.purchase_receipt.make_purchase_invoice",
     }
     fn_path = mappers.get((source_doctype, target_doctype))
     if not fn_path:
@@ -460,6 +482,30 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype, delivery
         )
         if existing_sinv:
             frappe.throw(f"Sales Invoice {existing_sinv} already exists for Delivery Note {source_name}. Duplicate invoices are blocked.")
+    elif source_doctype == "Purchase Order" and target_doctype == "Purchase Receipt":
+        existing_pr = frappe.db.get_value(
+            "Purchase Receipt Item",
+            {"purchase_order": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_pr:
+            frappe.throw(f"Purchase Receipt {existing_pr} already exists for Purchase Order {source_name}. Duplicate receipts are blocked.")
+    elif source_doctype == "Purchase Receipt" and target_doctype == "Purchase Invoice":
+        existing_pinv = frappe.db.get_value(
+            "Purchase Invoice Item",
+            {"purchase_receipt": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_pinv:
+            frappe.throw(f"Purchase Invoice {existing_pinv} already exists for Purchase Receipt {source_name}. Duplicate purchase invoices are blocked.")
+    elif source_doctype == "Purchase Order" and target_doctype == "Purchase Invoice":
+        existing_pinv = frappe.db.get_value(
+            "Purchase Invoice Item",
+            {"purchase_order": source_name, "docstatus": ["!=", 2]},
+            "parent",
+        )
+        if existing_pinv:
+            frappe.throw(f"Purchase Invoice {existing_pinv} already exists for Purchase Order {source_name}. Duplicate purchase invoices are blocked.")
 
     target_doc = frappe.call(fn_path, source_name=source_name)
     def_date = delivery_date or add_days(today(), 7)
@@ -467,8 +513,12 @@ def convert_mobile_erp_doc(source_doctype, source_name, target_doctype, delivery
         target_doc.delivery_date = delivery_date or getattr(target_doc, "delivery_date", None) or def_date
         for row in (getattr(target_doc, "items", None) or []):
             row.delivery_date = target_doc.delivery_date
-    elif target_doctype == "Delivery Note" and delivery_date:
+    elif target_doctype in ("Delivery Note", "Purchase Receipt") and delivery_date:
         target_doc.posting_date = delivery_date
+    elif target_doctype == "Purchase Order":
+        target_doc.schedule_date = delivery_date or getattr(target_doc, "schedule_date", None) or def_date
+        for row in (getattr(target_doc, "items", None) or []):
+            row.schedule_date = target_doc.schedule_date
     elif target_doctype in ("Sales Invoice", "Purchase Invoice"):
         if not getattr(target_doc, "posting_date", None):
             target_doc.posting_date = today()

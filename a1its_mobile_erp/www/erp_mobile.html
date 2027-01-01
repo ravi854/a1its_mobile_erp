@@ -752,6 +752,10 @@
                 ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">DN: ${esc(r.linked_dn)}</span>`
                 : (curDt === "Delivery Note" && r.linked_sinv)
                 ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">INV: ${esc(r.linked_sinv)}</span>`
+                : (curDt === "Purchase Order" && r.linked_pr)
+                ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">PR: ${esc(r.linked_pr)}</span>`
+                : (curDt === "Purchase Receipt" && r.linked_pinv)
+                ? `<span class="me-badge" style="background:#dcfce7;color:#166534;">PINV: ${esc(r.linked_pinv)}</span>`
                 : ((r.docstatus === 1 && nextDt)
                     ? `<button type="button" class="me-conv" data-name="${esc(r.name)}" data-target="${esc(nextDt)}" style="font-size:11.5px;padding:4px 9px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:700;cursor:pointer;">&rarr; ${esc(nextDt)}</button>`
                     : "");
@@ -801,14 +805,15 @@
             btn.onclick = () => {
                 const srcName = btn.getAttribute("data-name");
                 const targetDt = btn.getAttribute("data-target");
-                if ((curDt === "Quotation" && targetDt === "Sales Order") || (curDt === "Sales Order" && targetDt === "Delivery Note") || (curDt === "Delivery Note" && targetDt === "Sales Invoice")) {
+                if (targetDt) {
                     const cvModal = document.getElementById("me-conv-modal");
                     const cvDate = document.getElementById("cv-deliv-date");
                     const confirmBtn = document.getElementById("cv-confirm-btn");
-                    const isInv = targetDt === "Sales Invoice";
-                    const isDn = targetDt === "Delivery Note";
+                    const isInv = targetDt === "Sales Invoice" || targetDt === "Purchase Invoice";
+                    const isDn = targetDt === "Delivery Note" || targetDt === "Purchase Receipt";
+                    const isPo = targetDt === "Purchase Order";
                     document.getElementById("cv-modal-sub").textContent = `Convert to ${targetDt}`;
-                    document.getElementById("cv-date-lbl").textContent = isInv ? "Payment Due Date *" : (isDn ? "Delivery / Dispatch Date *" : "Delivery Date *");
+                    document.getElementById("cv-date-lbl").textContent = isInv ? "Payment Due Date *" : (isDn ? "Receipt / Dispatch Date *" : (isPo ? "Required By Date *" : "Delivery Date *"));
                     document.getElementById("cv-modal-title").textContent = `${srcName} → ${targetDt}`;
                     confirmBtn.innerHTML = `&#10003; Create ${esc(targetDt)}`;
                     cvDate.value = new Date().toISOString().slice(0, 10);
