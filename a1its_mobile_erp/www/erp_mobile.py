@@ -1061,3 +1061,24 @@ def parse_mobile_order_prompt(prompt="", doctype="Quotation"):
         "items": matched_items,
         "unmatched_items": unmatched_items,
     }
+
+@frappe.whitelist()
+def export_payment_allocation_csv(name=""):
+    _assert_erp_user()
+    pe_name = (name or "").strip()
+    filters = {"docstatus": 1}
+    if pe_name:
+        filters["parent"] = pe_name
+    rows = frappe.get_all(
+        "Payment Entry Reference",
+        filters=filters,
+        fields=["parent", "reference_name", "allocated_amount"],
+        order_by="parent desc, idx asc",
+        limit_page_length=500,
+    )
+    lines = ["payment_reference,invoice_reference,allocated_amount"]
+    for r in rows:
+        lines.append(f"{r.parent},{r.reference_name},{flt(r.allocated_amount):.2f}")
+    frappe.response["filename"] = f"{pe_name or 'payment_allocations'}_split.csv"
+    frappe.response["filecontent"] = "\n".join(lines)
+    frappe.response["type"] = "download"

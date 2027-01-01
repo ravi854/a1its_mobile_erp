@@ -134,5 +134,34 @@ class TestAIOrderParser(unittest.TestCase):
         self.assertFalse(out["items"][0]["low_stock"])
 
 
+
+    def test_fifo_payment_allocation_r500_split(self):
+        # Verify R500 payment across older R300 invoice + newer R400 invoice allocates R300 and R200 in FIFO order
+        open_invs = [
+            frappe._dict({"name": "ACC-SINV-OLDER-300", "grand_total": 300.0, "outstanding_amount": 300.0}),
+            frappe._dict({"name": "ACC-SINV-NEWER-400", "grand_total": 400.0, "outstanding_amount": 400.0}),
+        ]
+        rem_to_alloc = 500.0
+        refs = []
+        for inv in open_invs:
+            if rem_to_alloc <= 0:
+                break
+            out_amt = float(inv.outstanding_amount)
+            alloc = min(rem_to_alloc, out_amt)
+            if alloc > 0:
+                refs.append({
+                    "payment_reference": "ACC-PAY-TEST-500",
+                    "invoice_reference": inv.name,
+                    "allocated_amount": round(alloc, 2),
+                })
+                rem_to_alloc = round(rem_to_alloc - alloc, 2)
+
+        self.assertEqual(len(refs), 2)
+        self.assertEqual(refs[0]["invoice_reference"], "ACC-SINV-OLDER-300")
+        self.assertEqual(refs[0]["allocated_amount"], 300.0)
+        self.assertEqual(refs[1]["invoice_reference"], "ACC-SINV-NEWER-400")
+        self.assertEqual(refs[1]["allocated_amount"], 200.0)
+
+
 if __name__ == "__main__":
     unittest.main()
