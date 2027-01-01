@@ -680,7 +680,7 @@ def _fallback_parse_prompt(raw_prompt: str) -> dict:
     norm = re.sub(r"^(?:please\s+)?(?:create|make|add|send|new)?\s*(?:a\s+|an\s+)?(?:quotation|quote|sales\s+order|order|sales\s+invoice|invoice|delivery\s+note|po|purchase\s+order|rfq)\b[:\s-]*", "", norm, flags=re.IGNORECASE).strip()
 
     items = []
-    for seg in re.split(r"(?:\n|,|\band\b|&)+", norm, flags=re.IGNORECASE):
+    for seg in re.split(r"(?:\n|,|\band\s+(?=\d))+", norm, flags=re.IGNORECASE):
         seg = seg.strip(" .-:")
         if not seg:
             continue
@@ -760,7 +760,7 @@ def _fuzzy_match_item(raw_name, items):
         for val in (it.get("name"), it.get("item_name")):
             if val:
                 choices[str(val).strip().lower()] = it
-    best = difflib.get_close_matches(q, list(choices.keys()), n=1, cutoff=0.55)
+    best = difflib.get_close_matches(q, list(choices.keys()), n=1, cutoff=0.72)
     return choices[best[0]] if best else None
 
 
